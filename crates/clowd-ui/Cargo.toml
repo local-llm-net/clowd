@@ -1,0 +1,33 @@
+[package]
+name = "clowd-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "clowd"
+path = "src/main.rs"
+
+[dependencies]
+clowd-core.workspace = true
+clowd-storage.workspace = true
+clowd-analytics.workspace = true
+clowd-inference.workspace = true
+clowd-search.workspace = true
+clowd-audio.workspace = true
+clowd-tools.workspace = true
+clowd-api.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+slint.workspace = true
+dirs = "5"
+walkdir = "2"
+mimalloc = "0.1"
+
+[build-dependencies]
+slint-build = "1.7"

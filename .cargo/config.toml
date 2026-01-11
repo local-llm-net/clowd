@@ -1,0 +1,9 @@
+# Cargo configuration for clowd
+# Use gcc as the linker on Linux to handle static library linking
+# with circular dependencies (ggml/llama libraries from mullama)
+
+[target.x86_64-unknown-linux-gnu]
+linker = "gcc"
+
+[target.aarch64-unknown-linux-gnu]
+linker = "gcc"

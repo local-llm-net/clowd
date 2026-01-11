@@ -1,0 +1,68 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/clowd-core",
+    "crates/clowd-storage",
+    "crates/clowd-analytics",
+    "crates/clowd-inference",
+    "crates/clowd-search",
+    "crates/clowd-audio",
+    "crates/clowd-tools",
+    "crates/clowd-api",
+    "crates/clowd-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["clowd contributors"]
+
+[workspace.dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["sync"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Error handling
+thiserror = "1"
+anyhow = "1"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Utilities
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4.38", features = ["serde"] }
+sysinfo = "0.32"
+
+# Storage
+rusqlite = { version = "0.31", features = ["bundled"] }
+duckdb = { version = "1.0", features = ["bundled"] }
+
+# Inference
+mullama = { path = "../mullama", features = ["async", "tokio-runtime"] }
+
+# Search
+tantivy = "0.22"
+
+# UI
+slint = "1.7"
+
+# Web server
+axum = "0.7"
+tower-http = { version = "0.5", features = ["cors", "trace"] }
+
+# Internal crates
+clowd-core = { path = "crates/clowd-core" }
+clowd-storage = { path = "crates/clowd-storage" }
+clowd-analytics = { path = "crates/clowd-analytics" }
+clowd-inference = { path = "crates/clowd-inference" }
+clowd-search = { path = "crates/clowd-search" }
+clowd-audio = { path = "crates/clowd-audio" }
+clowd-tools = { path = "crates/clowd-tools" }
+clowd-api = { path = "crates/clowd-api" }

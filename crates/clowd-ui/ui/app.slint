@@ -1,0 +1,718 @@
+// clowd main application window
+
+import { Button, VerticalBox, HorizontalBox, LineEdit, ScrollView } from "std-widgets.slint";
+
+// Color scheme
+struct Theme {
+    bg-primary: color,
+    bg-secondary: color,
+    bg-tertiary: color,
+    text-primary: color,
+    text-secondary: color,
+    accent: color,
+    border: color,
+    success: color,
+    warning: color,
+    error: color,
+}
+
+global AppTheme {
+    out property <Theme> dark: {
+        bg-primary: #0f0f0f,
+        bg-secondary: #171717,
+        bg-tertiary: #262626,
+        text-primary: #fafafa,
+        text-secondary: #a1a1aa,
+        accent: #3b82f6,
+        border: #27272a,
+        success: #22c55e,
+        warning: #eab308,
+        error: #ef4444,
+    };
+}
+
+// View enumeration
+enum View {
+    Chat,
+    Documents,
+    Models,
+    Settings,
+}
+
+// Chat message structure
+export struct ChatMessageData {
+    id: int,
+    role: string,
+    content: string,
+    is-user: bool,
+}
+
+// Model info structure
+export struct ModelInfoData {
+    id: string,
+    name: string,
+    size: string,
+    status: string,
+    compatibility: string,
+}
+
+// System info structure
+export struct SystemInfoData {
+    ram-total: string,
+    ram-available: string,
+    cpu-cores: int,
+    cpu-name: string,
+    gpu-name: string,
+    storage-available: string,
+}
+
+// Chat message component
+component ChatMessage inherits Rectangle {
+    in property <ChatMessageData> message;
+
+    // Allow height to grow based on content, with 60px minimum
+    min-height: 60px;
+    preferred-height: content-layout.preferred-height;
+    background: message.is-user ? AppTheme.dark.bg-tertiary : transparent;
+    border-radius: 8px;
+
+    content-layout := HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+        alignment: start;
+
+        // Avatar
+        Rectangle {
+            width: 32px;
+            height: 32px;
+            border-radius: 16px;
+            background: message.is-user ? AppTheme.dark.accent : AppTheme.dark.success;
+
+            Text {
+                width: 100%;
+                height: 100%;
+                text: message.is-user ? "Y" : "C";
+                color: white;
+                font-size: 13px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Message content - use horizontal-stretch to fill available width
+        VerticalLayout {
+            spacing: 4px;
+            alignment: start;
+            horizontal-stretch: 1;
+
+            Text {
+                text: message.is-user ? "You" : "clowd";
+                color: AppTheme.dark.text-secondary;
+                font-size: 12px;
+                font-weight: 600;
+            }
+
+            Text {
+                text: message.content;
+                color: AppTheme.dark.text-primary;
+                font-size: 14px;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}
+
+// Sidebar navigation item
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active: false;
+    callback clicked;
+
+    height: 40px;
+    background: touch.has-hover ? AppTheme.dark.bg-tertiary :
+                active ? AppTheme.dark.bg-tertiary : transparent;
+    border-radius: 6px;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        alignment: start;
+
+        Text {
+            width: 20px;
+            text: icon;
+            color: active ? AppTheme.dark.accent : AppTheme.dark.text-secondary;
+            font-size: 14px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: label;
+            color: active ? AppTheme.dark.text-primary : AppTheme.dark.text-secondary;
+            font-size: 14px;
+            font-weight: active ? 500 : 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Status indicator
+component StatusBar inherits Rectangle {
+    in property <string> status-text;
+    in property <float> tok-per-sec: 0;
+    in property <string> ram-usage: "";
+    in property <bool> model-loaded: false;
+
+    height: 52px;
+    background: AppTheme.dark.bg-tertiary;
+    border-radius: 8px;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            // Status dot
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: model-loaded ? AppTheme.dark.success : AppTheme.dark.warning;
+            }
+
+            Text {
+                text: status-text;
+                color: AppTheme.dark.text-primary;
+                font-size: 12px;
+                font-weight: 500;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: ram-usage;
+                color: AppTheme.dark.text-secondary;
+                font-size: 11px;
+            }
+
+            Rectangle { }
+
+            Text {
+                text: tok-per-sec > 0 ? "\{round(tok-per-sec)} tok/s" : "";
+                color: AppTheme.dark.text-secondary;
+                font-size: 11px;
+            }
+        }
+    }
+}
+
+// Model card
+component ModelCard inherits Rectangle {
+    in property <ModelInfoData> model;
+    callback select;
+
+    height: 68px;
+    background: touch.has-hover ? #2a2a2a : AppTheme.dark.bg-tertiary;
+    border-radius: 8px;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.select(); }
+    }
+
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+
+        VerticalLayout {
+            spacing: 6px;
+            alignment: center;
+
+            Text {
+                text: model.name;
+                color: AppTheme.dark.text-primary;
+                font-size: 14px;
+                font-weight: 500;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: model.size;
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                }
+
+                Text {
+                    text: "•";
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                }
+
+                Text {
+                    text: model.compatibility;
+                    color: model.compatibility == "Runs well" ? AppTheme.dark.success :
+                           model.compatibility == "May be slow" ? AppTheme.dark.warning :
+                           AppTheme.dark.error;
+                    font-size: 12px;
+                    font-weight: 500;
+                }
+            }
+        }
+
+        Rectangle { }
+
+        Rectangle {
+            width: 90px;
+            height: 32px;
+
+            action-btn := Button {
+                width: 100%;
+                height: 100%;
+                text: model.status == "ready" ? "Load" :
+                      model.status == "loaded" ? "Loaded" :
+                      model.status == "downloading" ? "..." : "Download";
+                enabled: model.status != "loaded" && model.status != "downloading";
+                clicked => { root.select(); }
+            }
+        }
+    }
+}
+
+// System info stat box
+component StatBox inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+
+    background: transparent;
+
+    VerticalLayout {
+        spacing: 4px;
+        alignment: center;
+
+        Text {
+            text: label;
+            color: AppTheme.dark.text-secondary;
+            font-size: 11px;
+            font-weight: 500;
+            letter-spacing: 0.5px;
+        }
+
+        Text {
+            text: value;
+            color: AppTheme.dark.text-primary;
+            font-size: 13px;
+            font-weight: 500;
+            overflow: elide;
+        }
+    }
+}
+
+// Chat view
+component ChatView inherits Rectangle {
+    in property <[ChatMessageData]> messages;
+    in property <bool> is-generating: false;
+    in-out property <string> input-text;
+    callback send-message(string);
+
+    background: AppTheme.dark.bg-primary;
+
+    VerticalLayout {
+        // Messages area
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                alignment: start;
+
+                for msg in messages: ChatMessage {
+                    message: msg;
+                }
+
+                // Generating indicator
+                if is-generating: Rectangle {
+                    height: 40px;
+                    background: transparent;
+
+                    HorizontalLayout {
+                        padding-left: 44px;
+                        alignment: start;
+
+                        Text {
+                            text: "clowd is thinking...";
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Separator
+        Rectangle {
+            height: 1px;
+            background: AppTheme.dark.border;
+        }
+
+        // Input area
+        Rectangle {
+            height: 72px;
+            background: AppTheme.dark.bg-secondary;
+
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                Rectangle {
+                    border-radius: 8px;
+                    background: AppTheme.dark.bg-tertiary;
+
+                    input-field := LineEdit {
+                        width: 100%;
+                        height: 100%;
+                        placeholder-text: "Type a message...";
+                        text <=> input-text;
+                        enabled: !is-generating;
+                        accepted => {
+                            if input-text != "" {
+                                send-message(input-text);
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 72px;
+                    height: 40px;
+
+                    send-btn := Button {
+                        width: 100%;
+                        height: 100%;
+                        text: is-generating ? "..." : "Send";
+                        enabled: input-text != "" && !is-generating;
+                        primary: true;
+                        clicked => {
+                            if input-text != "" {
+                                send-message(input-text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Models view
+component ModelsView inherits Rectangle {
+    in property <[ModelInfoData]> models;
+    in property <SystemInfoData> system-info;
+    callback select-model(string);
+
+    background: AppTheme.dark.bg-primary;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 20px;
+
+        // Header
+        Text {
+            text: "Model Hub";
+            color: AppTheme.dark.text-primary;
+            font-size: 22px;
+            font-weight: 600;
+        }
+
+        // System info card
+        Rectangle {
+            height: 80px;
+            background: AppTheme.dark.bg-secondary;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: AppTheme.dark.border;
+
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 0px;
+
+                StatBox {
+                    label: "CPU";
+                    value: system-info.cpu-name;
+                    horizontal-stretch: 2;
+                }
+
+                Rectangle { width: 1px; background: AppTheme.dark.border; }
+
+                StatBox {
+                    label: "RAM";
+                    value: system-info.ram-available + " / " + system-info.ram-total;
+                    horizontal-stretch: 1;
+                }
+
+                Rectangle { width: 1px; background: AppTheme.dark.border; }
+
+                StatBox {
+                    label: "GPU";
+                    value: system-info.gpu-name;
+                    horizontal-stretch: 1;
+                }
+
+                Rectangle { width: 1px; background: AppTheme.dark.border; }
+
+                StatBox {
+                    label: "STORAGE";
+                    value: system-info.storage-available;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+
+        // Section header
+        Text {
+            text: "Available Models";
+            color: AppTheme.dark.text-secondary;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+
+        // Models list
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                for model in models: ModelCard {
+                    model: model;
+                    select => { select-model(model.id); }
+                }
+            }
+        }
+    }
+}
+
+// Placeholder view component
+component PlaceholderView inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+
+    background: AppTheme.dark.bg-primary;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        alignment: start;
+
+        Text {
+            text: title;
+            color: AppTheme.dark.text-primary;
+            font-size: 22px;
+            font-weight: 600;
+        }
+
+        Text {
+            text: description;
+            color: AppTheme.dark.text-secondary;
+            font-size: 14px;
+        }
+    }
+}
+
+// Main application window
+export component App inherits Window {
+    // Properties
+    in property <string> app-title: "clowd";
+    in property <string> status-text: "No model loaded";
+    in property <float> tok-per-sec: 0;
+    in property <string> ram-usage: "";
+    in property <bool> model-loaded: false;
+    in property <bool> is-generating: false;
+
+    // Data
+    in property <[ChatMessageData]> messages: [];
+    in property <[ModelInfoData]> models: [];
+    in property <SystemInfoData> system-info: {
+        ram-total: "16.0 GB",
+        ram-available: "8.0 GB",
+        cpu-cores: 8,
+        cpu-name: "Unknown CPU",
+        gpu-name: "No GPU",
+        storage-available: "100 GB",
+    };
+
+    // State
+    in-out property <View> current-view: View.Chat;
+    in-out property <string> chat-input: "";
+
+    // Callbacks
+    callback send-message(string);
+    callback select-model(string);
+    callback navigate(View);
+
+    title: app-title;
+    min-width: 800px;
+    min-height: 500px;
+    preferred-width: 1100px;
+    preferred-height: 700px;
+    background: AppTheme.dark.bg-primary;
+
+    HorizontalLayout {
+        // Sidebar
+        Rectangle {
+            width: 220px;
+            background: AppTheme.dark.bg-secondary;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 4px;
+
+                // App title
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    height: 36px;
+
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 6px;
+                        background: AppTheme.dark.accent;
+
+                        Text {
+                            width: 100%;
+                            height: 100%;
+                            text: "☁";
+                            color: white;
+                            font-size: 14px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        text: "clowd";
+                        color: AppTheme.dark.text-primary;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // Spacer
+                Rectangle { height: 20px; }
+
+                // Navigation
+                NavItem {
+                    label: "Chat";
+                    icon: "💬";
+                    active: current-view == View.Chat;
+                    clicked => {
+                        current-view = View.Chat;
+                        navigate(View.Chat);
+                    }
+                }
+
+                NavItem {
+                    label: "Documents";
+                    icon: "📄";
+                    active: current-view == View.Documents;
+                    clicked => {
+                        current-view = View.Documents;
+                        navigate(View.Documents);
+                    }
+                }
+
+                NavItem {
+                    label: "Models";
+                    icon: "🤖";
+                    active: current-view == View.Models;
+                    clicked => {
+                        current-view = View.Models;
+                        navigate(View.Models);
+                    }
+                }
+
+                NavItem {
+                    label: "Settings";
+                    icon: "⚙";
+                    active: current-view == View.Settings;
+                    clicked => {
+                        current-view = View.Settings;
+                        navigate(View.Settings);
+                    }
+                }
+
+                // Flexible spacer
+                Rectangle { vertical-stretch: 1; }
+
+                // Status bar
+                StatusBar {
+                    status-text: root.status-text;
+                    tok-per-sec: root.tok-per-sec;
+                    ram-usage: root.ram-usage;
+                    model-loaded: root.model-loaded;
+                }
+            }
+        }
+
+        // Separator
+        Rectangle {
+            width: 1px;
+            background: AppTheme.dark.border;
+        }
+
+        // Main content area
+        Rectangle {
+            background: AppTheme.dark.bg-primary;
+            horizontal-stretch: 1;
+
+            if current-view == View.Chat: ChatView {
+                messages: root.messages;
+                is-generating: root.is-generating;
+                input-text <=> root.chat-input;
+                send-message(msg) => { root.send-message(msg); }
+            }
+
+            if current-view == View.Models: ModelsView {
+                models: root.models;
+                system-info: root.system-info;
+                select-model(id) => { root.select-model(id); }
+            }
+
+            if current-view == View.Documents: PlaceholderView {
+                title: "Documents";
+                description: "Document management will be available in a future update.";
+            }
+
+            if current-view == View.Settings: PlaceholderView {
+                title: "Settings";
+                description: "Settings will be available in a future update.";
+            }
+        }
+    }
+}

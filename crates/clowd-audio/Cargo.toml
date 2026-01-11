@@ -1,0 +1,14 @@
+[package]
+name = "clowd-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+clowd-core.workspace = true
+tokio.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+mullama.workspace = true

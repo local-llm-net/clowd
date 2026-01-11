@@ -3,7 +3,7 @@
 ## Goals
 - Provide fast, accurate retrieval for local documents.
 - Combine keyword and semantic search for better relevance.
-- Keep indexing predictable and resilient on CPU-only systems.
+- Keep indexing predictable and resilient across CPU and GPU systems.
 
 ## Indexing pipeline
 1. Ingest document and normalize text.
@@ -14,13 +14,13 @@
 
 ## Tantivy index design
 - Fields: `title`, `body`, `source`, `tags`, `created_at`.
-- Use a separate index per workspace to keep sizes manageable.
+- Initially use a single index; support per-workspace indexes in Phase 4.
 - Apply analyzer with basic tokenization and stop-word handling.
 
-## Embedding storage
-- Store embeddings in SQLite with chunk metadata.
-- Start with brute-force cosine similarity for small datasets.
-- Introduce an in-memory ANN index later for large corpora.
+## Vector storage (sqlite-vec)
+- Store embeddings in sqlite-vec virtual tables alongside chunk metadata.
+- Use KNN queries for semantic retrieval.
+- Tantivy handles full-text search; sqlite-vec handles vector search.
 
 ## Hybrid retrieval
 - Run keyword and semantic retrieval in parallel.
@@ -28,9 +28,9 @@
 - Use lightweight reranking based on recency and source reliability.
 
 ## Query flow
-1. Parse the user query.
-2. Retrieve top-K from Tantivy.
-3. Compute semantic similarity for top candidates.
+1. Parse the user query and generate query embedding.
+2. Run keyword search (Tantivy) and vector search (sqlite-vec) in parallel.
+3. Merge results using weighted scoring.
 4. Rerank and return final results.
 
 ## Evaluation
