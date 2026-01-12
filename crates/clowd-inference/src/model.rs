@@ -6,8 +6,17 @@ use clowd_core::{
 use mullama::async_support::AsyncModel;
 use std::path::Path;
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use tokio::sync::{mpsc, RwLock};
 use tracing::{info, warn};
+
+/// Token received during streaming generation.
+#[derive(Debug, Clone)]
+pub struct ChatToken {
+    /// The token text.
+    pub text: String,
+    /// Whether generation is complete.
+    pub is_done: bool,
+}
 
 /// A loaded model with its metadata.
 pub struct LoadedModel {
@@ -187,6 +196,142 @@ impl InferenceEngine {
             .map_err(|e| ClowdError::inference(format!("Generation failed: {}", e)))?;
 
         Ok(result)
+    }
+
+    /// Generate a chat response with streaming.
+    /// Returns a receiver that yields tokens as they're generated.
+    pub async fn generate_chat_streaming(
+        &self,
+        user_message: &str,
+        max_tokens: usize,
+    ) -> Result<mpsc::Receiver<ChatToken>> {
+        let model_guard = self.model.read().await;
+        let loaded = model_guard
+            .as_ref()
+            .ok_or_else(|| ClowdError::inference("No model loaded"))?;
+
+        // Format with chat template
+        let messages = vec![("user", user_message)];
+        let model = loaded.inner.model();
+
+        let formatted_prompt = match model.apply_chat_template(None, &messages, true) {
+            Ok(formatted) => formatted,
+            Err(e) => {
+                warn!("Chat template failed: {}. Using fallback.", e);
+                format!("User: {}\n\nAssistant:", user_message)
+            }
+        };
+
+        info!(
+            "Streaming {} tokens from chat (template applied, {} chars)",
+            max_tokens,
+            formatted_prompt.len()
+        );
+
+        // Create channel for streaming tokens
+        let (tx, rx) = mpsc::channel::<ChatToken>(32);
+        let model_arc = model.clone();
+        let prompt = formatted_prompt;
+        let max_tokens = max_tokens;
+
+        // Spawn blocking task for generation
+        tokio::task::spawn_blocking(move || {
+            use mullama::{Context, ContextParams, SamplerParams};
+
+            // Create context
+            let mut ctx_params = ContextParams::default();
+            ctx_params.n_ctx = 2048;
+            let mut context = match Context::new(model_arc.clone(), ctx_params) {
+                Ok(c) => c,
+                Err(e) => {
+                    let _ = tx.blocking_send(ChatToken {
+                        text: format!("Error creating context: {}", e),
+                        is_done: true,
+                    });
+                    return;
+                }
+            };
+
+            // Clear KV cache
+            context.kv_cache_clear();
+
+            // Setup sampler
+            let mut sampler_params = SamplerParams::default();
+            sampler_params.temperature = 0.7;
+            sampler_params.top_p = 0.9;
+            sampler_params.top_k = 40;
+
+            let mut sampler = match sampler_params.build_chain(model_arc.clone()) {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = tx.blocking_send(ChatToken {
+                        text: format!("Error creating sampler: {}", e),
+                        is_done: true,
+                    });
+                    return;
+                }
+            };
+
+            // Tokenize prompt
+            let add_bos = model_arc.add_bos_token();
+            let tokens = match model_arc.tokenize(&prompt, add_bos, false) {
+                Ok(t) => t,
+                Err(e) => {
+                    let _ = tx.blocking_send(ChatToken {
+                        text: format!("Error tokenizing: {}", e),
+                        is_done: true,
+                    });
+                    return;
+                }
+            };
+
+            // Decode prompt
+            if let Err(e) = context.decode(&tokens) {
+                let _ = tx.blocking_send(ChatToken {
+                    text: format!("Error decoding prompt: {}", e),
+                    is_done: true,
+                });
+                return;
+            }
+
+            // Generate tokens
+            for _ in 0..max_tokens {
+                let next_token = sampler.sample(&mut context, -1);
+
+                // Check for end of generation
+                if model_arc.vocab_is_eog(next_token) {
+                    break;
+                }
+
+                // Convert token to text and send
+                if let Ok(text) = model_arc.token_to_str(next_token, 0, false) {
+                    // Send token - if receiver dropped, stop generation
+                    if tx
+                        .blocking_send(ChatToken {
+                            text,
+                            is_done: false,
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+
+                // Accept token and decode for next iteration
+                sampler.accept(next_token);
+                if context.decode_single(next_token).is_err() {
+                    break;
+                }
+            }
+
+            // Send done signal
+            let _ = tx.blocking_send(ChatToken {
+                text: String::new(),
+                is_done: true,
+            });
+        });
+
+        Ok(rx)
     }
 
     /// Unload the current model.

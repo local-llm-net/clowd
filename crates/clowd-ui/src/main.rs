@@ -24,8 +24,8 @@ slint::include_modules!();
 
 /// Messages from async tasks to the UI
 enum UiMessage {
-    /// Chat response received
-    ChatResponse { response: String },
+    /// Streaming chat token received
+    ChatToken { token: String, is_done: bool },
     /// Model load completed
     ModelLoaded { index: usize, model_id: String },
     /// Model load failed
@@ -314,10 +314,25 @@ fn main() -> Result<()> {
             // Check for messages from async tasks
             while let Ok(msg) = ui_rx_clone.borrow_mut().try_recv() {
                 match msg {
-                    UiMessage::ChatResponse { response } => {
-                        state_for_timer.add_message("assistant", &response);
-                        if let Some(app) = app_weak_for_timer.upgrade() {
-                            app.set_is_generating(false);
+                    UiMessage::ChatToken { token, is_done } => {
+                        // Append token to the last message (assistant's response)
+                        if let Some(last_idx) = state_for_timer.messages.row_count().checked_sub(1)
+                        {
+                            if let Some(mut last_msg) = state_for_timer.messages.row_data(last_idx) {
+                                if !last_msg.is_user {
+                                    // Append token to existing content
+                                    let mut content = last_msg.content.to_string();
+                                    content.push_str(&token);
+                                    last_msg.content = SharedString::from(content);
+                                    state_for_timer.messages.set_row_data(last_idx, last_msg);
+                                }
+                            }
+                        }
+
+                        if is_done {
+                            if let Some(app) = app_weak_for_timer.upgrade() {
+                                app.set_is_generating(false);
+                            }
                         }
                     }
                     UiMessage::ModelLoaded { index, model_id } => {
@@ -395,13 +410,16 @@ fn main() -> Result<()> {
         // Add user message
         state_clone.add_message("user", &message);
 
+        // Add empty assistant message that will be filled with streaming tokens
+        state_clone.add_message("assistant", "");
+
         // Clear input and set generating state
         if let Some(app) = app_weak.upgrade() {
             app.set_chat_input(SharedString::new());
             app.set_is_generating(true);
         }
 
-        // Generate response asynchronously
+        // Generate response asynchronously with streaming
         let engine_for_response = engine_clone.clone();
         let runtime_for_response = runtime_clone.clone();
         let tx = ui_tx_clone.clone();
@@ -409,25 +427,39 @@ fn main() -> Result<()> {
 
         // Spawn a thread to run async code
         std::thread::spawn(move || {
-            let response = runtime_for_response.block_on(async {
+            runtime_for_response.block_on(async {
                 let engine = engine_for_response.read().await;
 
                 if engine.is_loaded().await {
-                    // Generate response using the loaded model with chat template
-                    match engine.generate_chat(&prompt, 512).await {
-                        Ok(text) => text,
+                    // Generate response with streaming
+                    match engine.generate_chat_streaming(&prompt, 512).await {
+                        Ok(mut rx) => {
+                            // Stream tokens as they arrive
+                            while let Some(token) = rx.recv().await {
+                                let _ = tx.send(UiMessage::ChatToken {
+                                    token: token.text,
+                                    is_done: token.is_done,
+                                });
+                                if token.is_done {
+                                    break;
+                                }
+                            }
+                        }
                         Err(e) => {
                             error!("Generation error: {}", e);
-                            format!("Sorry, I encountered an error: {}", e)
+                            let _ = tx.send(UiMessage::ChatToken {
+                                token: format!("Error: {}", e),
+                                is_done: true,
+                            });
                         }
                     }
                 } else {
-                    "I'm not connected to a model yet. Please download and load a model from the Models tab to start chatting!".to_string()
+                    let _ = tx.send(UiMessage::ChatToken {
+                        token: "Please load a model first from the Models tab.".to_string(),
+                        is_done: true,
+                    });
                 }
             });
-
-            // Send response back to UI
-            let _ = tx.send(UiMessage::ChatResponse { response });
         });
     });
 

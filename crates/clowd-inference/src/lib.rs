@@ -8,7 +8,7 @@ pub mod model;
 pub use catalog::{DownloadProgress, InstalledModel, ModelCatalog, ModelInfo};
 pub use chat::{ChatEngine, ChatMessage, ChatRequest, ChatResponse, FinishReason, Role, StreamToken};
 pub use embedding::EmbeddingEngine;
-pub use model::{InferenceEngine, LoadedModel};
+pub use model::{ChatToken, InferenceEngine, LoadedModel};
 
 // Re-export mullama for access to types
 pub use mullama;
