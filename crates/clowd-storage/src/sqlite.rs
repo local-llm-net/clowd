@@ -3,8 +3,8 @@
 use crate::migrations::run_migrations;
 use crate::traits::Storage;
 use clowd_core::{
-    Chunk, ChunkId, ClowdError, DocFilter, Document, DocumentId, DocumentStatus,
-    Job, JobFilter, JobId, JobState, JobType, Result,
+    ChatSession, Chunk, ChunkId, ClowdError, DocFilter, Document, DocumentId,
+    Job, JobFilter, JobId, Result, SessionId, StoredMessage,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
@@ -345,6 +345,173 @@ impl Storage for SqliteStorage {
             .map_err(|e| ClowdError::storage(format!("Failed to delete setting: {}", e)))?;
         Ok(())
     }
+
+    // ---- Chat session methods ----
+
+    fn create_session(&self, session: &ChatSession) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO chat_sessions (id, title, model_id, created_at, updated_at, is_archived)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                session.id,
+                session.title,
+                session.model_id,
+                session.created_at.timestamp(),
+                session.updated_at.timestamp(),
+                session.is_archived as i32,
+            ],
+        )
+        .map_err(|e| ClowdError::storage(format!("Failed to create session: {}", e)))?;
+        Ok(())
+    }
+
+    fn update_session(&self, session: &ChatSession) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE chat_sessions SET title = ?2, model_id = ?3, updated_at = ?4, is_archived = ?5
+             WHERE id = ?1",
+            params![
+                session.id,
+                session.title,
+                session.model_id,
+                session.updated_at.timestamp(),
+                session.is_archived as i32,
+            ],
+        )
+        .map_err(|e| ClowdError::storage(format!("Failed to update session: {}", e)))?;
+        Ok(())
+    }
+
+    fn get_session(&self, id: &SessionId) -> Result<Option<ChatSession>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn
+            .prepare("SELECT id, title, model_id, created_at, updated_at, is_archived FROM chat_sessions WHERE id = ?1")
+            .map_err(|e| ClowdError::storage(format!("Failed to prepare query: {}", e)))?;
+
+        let result = stmt
+            .query_row(params![id], |row| {
+                Ok(ChatSession {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    model_id: row.get(2)?,
+                    created_at: chrono::DateTime::from_timestamp(row.get(3)?, 0)
+                        .unwrap()
+                        .with_timezone(&chrono::Utc),
+                    updated_at: chrono::DateTime::from_timestamp(row.get(4)?, 0)
+                        .unwrap()
+                        .with_timezone(&chrono::Utc),
+                    is_archived: row.get::<_, i32>(5)? != 0,
+                })
+            })
+            .optional()
+            .map_err(|e| ClowdError::storage(format!("Failed to get session: {}", e)))?;
+
+        Ok(result)
+    }
+
+    fn list_sessions(&self, limit: usize) -> Result<Vec<ChatSession>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, model_id, created_at, updated_at, is_archived
+                 FROM chat_sessions
+                 WHERE is_archived = 0
+                 ORDER BY updated_at DESC
+                 LIMIT ?1"
+            )
+            .map_err(|e| ClowdError::storage(format!("Failed to prepare query: {}", e)))?;
+
+        let sessions = stmt
+            .query_map(params![limit as i64], |row| {
+                Ok(ChatSession {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    model_id: row.get(2)?,
+                    created_at: chrono::DateTime::from_timestamp(row.get(3)?, 0)
+                        .unwrap()
+                        .with_timezone(&chrono::Utc),
+                    updated_at: chrono::DateTime::from_timestamp(row.get(4)?, 0)
+                        .unwrap()
+                        .with_timezone(&chrono::Utc),
+                    is_archived: row.get::<_, i32>(5)? != 0,
+                })
+            })
+            .map_err(|e| ClowdError::storage(format!("Failed to execute query: {}", e)))?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| ClowdError::storage(format!("Failed to collect sessions: {}", e)))?;
+
+        Ok(sessions)
+    }
+
+    fn delete_session(&self, id: &SessionId) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        // Messages will be deleted via ON DELETE CASCADE
+        conn.execute("DELETE FROM chat_sessions WHERE id = ?1", params![id])
+            .map_err(|e| ClowdError::storage(format!("Failed to delete session: {}", e)))?;
+        Ok(())
+    }
+
+    // ---- Chat message methods ----
+
+    fn append_message(&self, msg: &StoredMessage) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO chat_messages (id, session_id, role, content, created_at, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                msg.id,
+                msg.session_id,
+                msg.role,
+                msg.content,
+                msg.created_at.timestamp(),
+                msg.position,
+            ],
+        )
+        .map_err(|e| ClowdError::storage(format!("Failed to append message: {}", e)))?;
+        Ok(())
+    }
+
+    fn get_messages(&self, session_id: &SessionId) -> Result<Vec<StoredMessage>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, session_id, role, content, created_at, position
+                 FROM chat_messages
+                 WHERE session_id = ?1
+                 ORDER BY position ASC"
+            )
+            .map_err(|e| ClowdError::storage(format!("Failed to prepare query: {}", e)))?;
+
+        let messages = stmt
+            .query_map(params![session_id], |row| {
+                Ok(StoredMessage {
+                    id: row.get(0)?,
+                    session_id: row.get(1)?,
+                    role: row.get(2)?,
+                    content: row.get(3)?,
+                    created_at: chrono::DateTime::from_timestamp(row.get(4)?, 0)
+                        .unwrap()
+                        .with_timezone(&chrono::Utc),
+                    position: row.get(5)?,
+                })
+            })
+            .map_err(|e| ClowdError::storage(format!("Failed to execute query: {}", e)))?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| ClowdError::storage(format!("Failed to collect messages: {}", e)))?;
+
+        Ok(messages)
+    }
+
+    fn update_message_content(&self, message_id: &str, content: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE chat_messages SET content = ?2 WHERE id = ?1",
+            params![message_id, content],
+        )
+        .map_err(|e| ClowdError::storage(format!("Failed to update message: {}", e)))?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -377,5 +544,45 @@ mod tests {
 
         storage.delete_kv("test_key").unwrap();
         assert!(storage.get_kv("test_key").unwrap().is_none());
+    }
+
+    #[test]
+    fn test_chat_session_crud() {
+        let storage = SqliteStorage::in_memory().unwrap();
+        storage.init().unwrap();
+
+        // Create session
+        let session = ChatSession::new("Test Chat");
+        storage.create_session(&session).unwrap();
+
+        // Get session
+        let retrieved = storage.get_session(&session.id).unwrap().unwrap();
+        assert_eq!(retrieved.title, "Test Chat");
+
+        // List sessions
+        let sessions = storage.list_sessions(10).unwrap();
+        assert_eq!(sessions.len(), 1);
+
+        // Add messages
+        let msg1 = StoredMessage::new(session.id.clone(), "user", "Hello!", 0);
+        let msg2 = StoredMessage::new(session.id.clone(), "assistant", "Hi there!", 1);
+        storage.append_message(&msg1).unwrap();
+        storage.append_message(&msg2).unwrap();
+
+        // Get messages
+        let messages = storage.get_messages(&session.id).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].role, "user");
+        assert_eq!(messages[1].role, "assistant");
+
+        // Update message content
+        storage.update_message_content(&msg2.id, "Updated response!").unwrap();
+        let messages = storage.get_messages(&session.id).unwrap();
+        assert_eq!(messages[1].content, "Updated response!");
+
+        // Delete session (should cascade to messages)
+        storage.delete_session(&session.id).unwrap();
+        assert!(storage.get_session(&session.id).unwrap().is_none());
+        assert!(storage.get_messages(&session.id).unwrap().is_empty());
     }
 }

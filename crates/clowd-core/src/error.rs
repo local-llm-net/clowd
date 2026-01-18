@@ -32,6 +32,9 @@ pub enum ClowdError {
     #[error("Configuration error: {0}")]
     Config(String),
 
+    #[error("Conversion error: {0}")]
+    Conversion(String),
+
     #[error("Model not found: {0}")]
     ModelNotFound(String),
 
@@ -66,5 +69,9 @@ impl ClowdError {
 
     pub fn config(msg: impl Into<String>) -> Self {
         Self::Config(msg.into())
+    }
+
+    pub fn conversion(msg: impl Into<String>) -> Self {
+        Self::Conversion(msg.into())
     }
 }

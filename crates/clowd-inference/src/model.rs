@@ -222,10 +222,14 @@ impl InferenceEngine {
             }
         };
 
+        // Get stop sequences from the model's chat template
+        let stop_sequences = model.get_chat_stop_sequences();
+
         info!(
-            "Streaming {} tokens from chat (template applied, {} chars)",
+            "Streaming {} tokens from chat (template applied, {} chars, {} stop sequences)",
             max_tokens,
-            formatted_prompt.len()
+            formatted_prompt.len(),
+            stop_sequences.len()
         );
 
         // Create channel for streaming tokens
@@ -294,6 +298,9 @@ impl InferenceEngine {
                 return;
             }
 
+            // Track accumulated text for stop sequence detection
+            let mut generated = String::new();
+
             // Generate tokens
             for _ in 0..max_tokens {
                 let next_token = sampler.sample(&mut context, -1);
@@ -303,8 +310,23 @@ impl InferenceEngine {
                     break;
                 }
 
-                // Convert token to text and send
+                // Convert token to text
                 if let Ok(text) = model_arc.token_to_str(next_token, 0, false) {
+                    generated.push_str(&text);
+
+                    // Check for stop sequences BEFORE sending
+                    let mut should_stop = false;
+                    for stop in &stop_sequences {
+                        if generated.contains(stop) {
+                            should_stop = true;
+                            break;
+                        }
+                    }
+
+                    if should_stop {
+                        break;
+                    }
+
                     // Send token - if receiver dropped, stop generation
                     if tx
                         .blocking_send(ChatToken {

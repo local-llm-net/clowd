@@ -1,0 +1,45 @@
+[package]
+name = "clowd-scripting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Rhai scripting engine for clowd AI agents"
+
+[dependencies]
+# Scripting engine
+rhai = { version = "1.18", features = ["sync", "serde"] }
+
+# Internal crates
+clowd-core = { path = "../clowd-core" }
+clowd-inference = { path = "../clowd-inference" }
+clowd-tools = { path = "../clowd-tools" }
+
+# Async runtime
+tokio.workspace = true
+
+# Serialization
+serde.workspace = true
+serde_json.workspace = true
+
+# HTTP client for web search
+reqwest = { version = "0.12", features = ["json"] }
+
+# HTML parsing for DuckDuckGo
+scraper = "0.19"
+
+# URL encoding/decoding
+urlencoding = "2"
+
+# Error handling
+thiserror.workspace = true
+anyhow.workspace = true
+
+# Logging
+tracing.workspace = true
+
+# File system
+dirs = "5"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

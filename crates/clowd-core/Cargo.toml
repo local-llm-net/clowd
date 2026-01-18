@@ -8,6 +8,7 @@ license.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+toml = "0.8"
 thiserror.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
@@ -16,3 +17,16 @@ chrono.workspace = true
 dirs = "5"
 sysinfo.workspace = true
 libc = "0.2"
+
+# Document conversion
+pdf-extract = "0.7"
+html2text = "0.12"
+zip = "2.1"
+quick-xml = "0.36"
+encoding_rs = "0.8"
+
+# OCR (built-in, no system dependencies)
+ocrs = "0.12"
+rten = "0.24"
+image = "0.25"
+ureq = "2.10"

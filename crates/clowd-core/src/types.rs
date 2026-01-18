@@ -230,3 +230,55 @@ pub struct SystemInfo {
     pub vram_bytes: Option<u64>,
     pub storage_available_bytes: u64,
 }
+
+/// Unique identifier for chat sessions.
+pub type SessionId = String;
+
+/// A chat session containing multiple messages.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatSession {
+    pub id: SessionId,
+    pub title: String,
+    pub model_id: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub is_archived: bool,
+}
+
+impl ChatSession {
+    pub fn new(title: impl Into<String>) -> Self {
+        let now = Utc::now();
+        Self {
+            id: Uuid::new_v4().to_string(),
+            title: title.into(),
+            model_id: None,
+            created_at: now,
+            updated_at: now,
+            is_archived: false,
+        }
+    }
+}
+
+/// A chat message stored in the database.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredMessage {
+    pub id: String,
+    pub session_id: SessionId,
+    pub role: String,
+    pub content: String,
+    pub created_at: DateTime<Utc>,
+    pub position: i32,
+}
+
+impl StoredMessage {
+    pub fn new(session_id: SessionId, role: impl Into<String>, content: impl Into<String>, position: i32) -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            session_id,
+            role: role.into(),
+            content: content.into(),
+            created_at: Utc::now(),
+            position,
+        }
+    }
+}

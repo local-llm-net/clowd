@@ -1,7 +1,8 @@
 //! Storage traits defining the interface for data persistence.
 
 use clowd_core::{
-    Chunk, ChunkId, Document, DocFilter, Job, JobFilter, Result, SimilarityResult,
+    ChatSession, Chunk, ChunkId, Document, DocFilter, Job, JobFilter, Result, SessionId,
+    SimilarityResult, StoredMessage,
 };
 
 /// Main storage trait for operational data.
@@ -44,6 +45,34 @@ pub trait Storage: Send + Sync {
 
     /// Delete a key-value pair.
     fn delete_kv(&self, key: &str) -> Result<()>;
+
+    // ---- Chat session methods ----
+
+    /// Create a new chat session.
+    fn create_session(&self, session: &ChatSession) -> Result<()>;
+
+    /// Update an existing chat session.
+    fn update_session(&self, session: &ChatSession) -> Result<()>;
+
+    /// Get a chat session by ID.
+    fn get_session(&self, id: &SessionId) -> Result<Option<ChatSession>>;
+
+    /// List chat sessions, ordered by most recently updated.
+    fn list_sessions(&self, limit: usize) -> Result<Vec<ChatSession>>;
+
+    /// Delete a chat session and all its messages.
+    fn delete_session(&self, id: &SessionId) -> Result<()>;
+
+    // ---- Chat message methods ----
+
+    /// Append a message to a chat session.
+    fn append_message(&self, msg: &StoredMessage) -> Result<()>;
+
+    /// Get all messages for a chat session, ordered by position.
+    fn get_messages(&self, session_id: &SessionId) -> Result<Vec<StoredMessage>>;
+
+    /// Update the content of a message (for streaming updates).
+    fn update_message_content(&self, message_id: &str, content: &str) -> Result<()>;
 }
 
 /// Vector storage trait for embeddings and similarity search.

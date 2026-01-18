@@ -1,6 +1,15 @@
 // clowd main application window
 
-import { Button, VerticalBox, HorizontalBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { Button, VerticalBox, HorizontalBox, LineEdit, ScrollView, Palette } from "std-widgets.slint";
+
+// Animation timer for spinners
+export global AnimationTimer {
+    // Tick counter that updates continuously
+    out property <float> tick: 0;
+
+    // Animation state (incremented by timer in Rust)
+    in-out property <float> animation-tick: 0;
+}
 
 // Color scheme
 struct Theme {
@@ -45,6 +54,8 @@ export struct ChatMessageData {
     role: string,
     content: string,
     is-user: bool,
+    has-thinking: bool,
+    thinking-content: string,
 }
 
 // Model info structure
@@ -66,6 +77,193 @@ export struct SystemInfoData {
     storage-available: string,
 }
 
+// Chat session data for sidebar
+export struct SessionData {
+    id: string,
+    title: string,
+    updated-at: string,
+    is-active: bool,
+}
+
+// Document data for documents view
+export struct DocumentData {
+    id: string,
+    title: string,
+    format: string,         // e.g., "pdf", "docx", "txt"
+    size: string,           // e.g., "1.2 MB"
+    chunks: int,            // number of chunks
+    added-at: string,       // e.g., "2 hours ago"
+    status: string,         // "processing", "ready", "error"
+    preview: string,        // first ~100 chars of content
+}
+
+// Settings data structure (mirrors Config)
+export struct SettingsData {
+    // Paths
+    data-dir: string,
+    models-dir: string,
+    // Storage
+    sqlite-filename: string,
+    duckdb-filename: string,
+    // Inference
+    default-context-size: int,
+    max-tokens: int,
+    prefer-gpu: bool,
+    temperature: float,
+    top-p: float,
+    top-k: int,
+    batch-size: int,
+    n-threads: int,
+    use-mmap: bool,
+    // Chunking
+    chunk-size: int,
+    chunk-overlap: int,
+    min-chunk-size: int,
+    // Retrieval
+    keyword-weight: float,
+    semantic-weight: float,
+    retrieval-top-k: int,
+    rrf-k: float,
+    // API
+    api-enabled: bool,
+    api-port: int,
+    api-host: string,
+    // Appearance
+    theme: string,          // "dark", "light", "system"
+    font-size: int,
+}
+
+// Settings tab enumeration
+enum SettingsTab {
+    Inference,
+    Storage,
+    Chunking,
+    Retrieval,
+    Api,
+    Appearance,
+}
+
+// Animated loading spinner component
+component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> spinner-color: AppTheme.dark.accent;
+
+    width: size;
+    height: size;
+
+    // Three animated dots
+    HorizontalLayout {
+        spacing: 3px;
+        alignment: center;
+
+        for i in [0, 1, 2]: Rectangle {
+            width: size / 4;
+            height: size / 4;
+            border-radius: size / 8;
+            background: spinner-color;
+            // Staggered opacity animation (tick 0-1 mapped to 0-360 degrees)
+            opacity: 0.3 + 0.7 * (1 + sin((AnimationTimer.animation-tick * 360 + i * 120) * 1deg)) / 2;
+        }
+    }
+}
+
+// Pulsing dot indicator
+component PulsingDot inherits Rectangle {
+    in property <length> size: 8px;
+    in property <color> dot-color: AppTheme.dark.accent;
+
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: dot-color;
+    opacity: 0.5 + 0.5 * (1 + sin(AnimationTimer.animation-tick * 360deg)) / 2;
+}
+
+// Collapsible thinking section for reasoning content
+component ThinkingSection inherits Rectangle {
+    in property <string> thinking-content;
+    in-out property <bool> expanded: false;
+
+    // Only show if there's content
+    visible: thinking-content != "";
+
+    background: #1a1a2e;
+    border-radius: 6px;
+    min-height: expanded ? 80px : 36px;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 8px;
+
+        // Header (always visible)
+        Rectangle {
+            height: 20px;
+
+            header-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { expanded = !expanded; }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                // Expand/collapse arrow
+                Text {
+                    text: expanded ? "▼" : "▶";
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                }
+
+                // Brain icon
+                Text {
+                    text: "🧠";
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: "Thinking process";
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+
+                // Preview when collapsed
+                if !expanded: Text {
+                    text: thinking-content;
+                    color: #6b7280;
+                    font-size: 11px;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Expanded content
+        if expanded: Rectangle {
+            background: #0f0f1a;
+            border-radius: 4px;
+
+            ScrollView {
+                VerticalLayout {
+                    padding: 10px;
+
+                    Text {
+                        text: thinking-content;
+                        color: #9ca3af;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Chat message component
 component ChatMessage inherits Rectangle {
     in property <ChatMessageData> message;
@@ -76,50 +274,59 @@ component ChatMessage inherits Rectangle {
     background: message.is-user ? AppTheme.dark.bg-tertiary : transparent;
     border-radius: 8px;
 
-    content-layout := HorizontalLayout {
+    content-layout := VerticalLayout {
         padding: 12px;
-        spacing: 12px;
-        alignment: start;
+        spacing: 8px;
 
-        // Avatar
-        Rectangle {
-            width: 32px;
-            height: 32px;
-            border-radius: 16px;
-            background: message.is-user ? AppTheme.dark.accent : AppTheme.dark.success;
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
 
-            Text {
-                width: 100%;
-                height: 100%;
-                text: message.is-user ? "Y" : "C";
-                color: white;
-                font-size: 13px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            // Avatar
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: message.is-user ? AppTheme.dark.accent : AppTheme.dark.success;
+
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: message.is-user ? "Y" : "C";
+                    color: white;
+                    font-size: 13px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Message content - use horizontal-stretch to fill available width
+            VerticalLayout {
+                spacing: 4px;
+                alignment: start;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: message.is-user ? "You" : "clowd";
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: message.content;
+                    color: AppTheme.dark.text-primary;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
             }
         }
 
-        // Message content - use horizontal-stretch to fill available width
-        VerticalLayout {
-            spacing: 4px;
-            alignment: start;
-            horizontal-stretch: 1;
-
-            Text {
-                text: message.is-user ? "You" : "clowd";
-                color: AppTheme.dark.text-secondary;
-                font-size: 12px;
-                font-weight: 600;
-            }
-
-            Text {
-                text: message.content;
-                color: AppTheme.dark.text-primary;
-                font-size: 14px;
-                wrap: word-wrap;
-                horizontal-stretch: 1;
-            }
+        // Thinking section (only for assistant messages with thinking content)
+        if message.has-thinking && message.thinking-content != "": ThinkingSection {
+            thinking-content: message.thinking-content;
         }
     }
 }
@@ -218,6 +425,166 @@ component StatusBar inherits Rectangle {
                 text: tok-per-sec > 0 ? "\{round(tok-per-sec)} tok/s" : "";
                 color: AppTheme.dark.text-secondary;
                 font-size: 11px;
+            }
+        }
+    }
+}
+
+// Session item for chat history sidebar
+component SessionItem inherits Rectangle {
+    in property <SessionData> session;
+    callback clicked;
+    callback delete;
+
+    height: 44px;
+    background: session.is-active ? AppTheme.dark.bg-tertiary :
+                touch.has-hover ? #1f1f1f : transparent;
+    border-radius: 6px;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 8px;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+
+            Text {
+                text: session.title;
+                color: session.is-active ? AppTheme.dark.text-primary : AppTheme.dark.text-secondary;
+                font-size: 13px;
+                font-weight: session.is-active ? 500 : 400;
+                overflow: elide;
+            }
+
+            Text {
+                text: session.updated-at;
+                color: AppTheme.dark.text-secondary;
+                font-size: 11px;
+            }
+        }
+
+        // Delete button (visible on hover)
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            border-radius: 4px;
+            background: delete-touch.has-hover ? AppTheme.dark.bg-tertiary : transparent;
+            visible: touch.has-hover;
+
+            delete-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.delete(); }
+            }
+
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "×";
+                color: AppTheme.dark.text-secondary;
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// History panel for chat sessions
+component HistoryPanel inherits Rectangle {
+    in property <[SessionData]> sessions;
+    callback new-chat;
+    callback select-session(string);
+    callback delete-session(string);
+
+    background: transparent;
+
+    VerticalLayout {
+        spacing: 8px;
+
+        // Header with "New Chat" button
+        Rectangle {
+            height: 36px;
+
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+
+                Rectangle {
+                    border-radius: 6px;
+                    background: new-btn-touch.has-hover ? AppTheme.dark.bg-tertiary : transparent;
+
+                    new-btn-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.new-chat(); }
+                    }
+
+                    HorizontalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+                        alignment: center;
+
+                        Text {
+                            text: "+";
+                            color: AppTheme.dark.accent;
+                            font-size: 14px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "New Chat";
+                            color: AppTheme.dark.text-primary;
+                            font-size: 13px;
+                            font-weight: 500;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section label
+        Text {
+            text: "Recent";
+            color: AppTheme.dark.text-secondary;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+
+        // Sessions list
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: 2px;
+                alignment: start;
+
+                for session in sessions: SessionItem {
+                    session: session;
+                    clicked => { root.select-session(session.id); }
+                    delete => { root.delete-session(session.id); }
+                }
+
+                // Empty state
+                if sessions.length == 0: Rectangle {
+                    height: 40px;
+
+                    Text {
+                        width: 100%;
+                        text: "No chats yet";
+                        color: AppTheme.dark.text-secondary;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
             }
         }
     }
@@ -328,21 +695,231 @@ component StatBox inherits Rectangle {
     }
 }
 
-// Chat view
-component ChatView inherits Rectangle {
+// Chat header showing current model
+component ChatHeader inherits Rectangle {
+    in property <string> model-name;
+    in property <bool> model-loaded;
+    in property <string> session-title: "New Chat";
+    in property <float> tok-per-sec: 0;
+    in property <bool> is-generating: false;
+    in property <[ModelInfoData]> available-models: [];
+
+    callback new-chat;
+    callback rename-session(string);
+    callback select-model(string);
+
+    height: 52px;
+    background: AppTheme.dark.bg-secondary;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 12px;
+        alignment: space-between;
+
+        // Left section: New Chat + Session title
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+
+            // New Chat button
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 6px;
+                background: new-chat-touch.has-hover ? AppTheme.dark.bg-tertiary : transparent;
+
+                new-chat-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.new-chat(); }
+                }
+
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: "+";
+                    color: AppTheme.dark.accent;
+                    font-size: 18px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Session title (clickable to edit - for now just display)
+            Rectangle {
+                min-width: 100px;
+                max-width: 300px;
+                height: 32px;
+                border-radius: 6px;
+                background: title-touch.has-hover ? AppTheme.dark.bg-tertiary : transparent;
+
+                title-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    // TODO: Enable inline editing
+                }
+
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    alignment: start;
+
+                    Text {
+                        text: session-title;
+                        color: AppTheme.dark.text-primary;
+                        font-size: 14px;
+                        font-weight: 500;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Right section: Speed + Model
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: end;
+
+            // Generation speed (only shown during generation)
+            if is-generating && tok-per-sec > 0: Rectangle {
+                height: 32px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: center;
+
+                    // Animated pulsing dot
+                    PulsingDot {
+                        size: 6px;
+                        dot-color: AppTheme.dark.accent;
+                    }
+
+                    Text {
+                        text: "\{round(tok-per-sec)} tok/s";
+                        color: AppTheme.dark.text-secondary;
+                        font-size: 12px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // Model indicator with status
+            Rectangle {
+                min-width: 120px;
+                height: 32px;
+                border-radius: 6px;
+                background: model-touch.has-hover ? AppTheme.dark.bg-tertiary : transparent;
+
+                model-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    // TODO: Show model dropdown
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    alignment: center;
+
+                    // Status dot
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: model-loaded ? AppTheme.dark.success : AppTheme.dark.warning;
+                    }
+
+                    Text {
+                        text: model-name;
+                        color: model-loaded ? AppTheme.dark.text-primary : AppTheme.dark.text-secondary;
+                        font-size: 13px;
+                        font-weight: 500;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+
+                    // Dropdown arrow
+                    Text {
+                        text: "▾";
+                        color: AppTheme.dark.text-secondary;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Chat view with keyboard shortcuts
+component ChatView inherits FocusScope {
     in property <[ChatMessageData]> messages;
     in property <bool> is-generating: false;
+    in property <string> model-name: "No model loaded";
+    in property <bool> model-loaded: false;
+    in property <string> session-title: "New Chat";
+    in property <float> tok-per-sec: 0;
+    in property <[ModelInfoData]> available-models: [];
     in-out property <string> input-text;
+
     callback send-message(string);
+    callback new-chat;
+    callback rename-session(string);
+    callback header-select-model(string);
+    callback stop-generation;
 
-    background: AppTheme.dark.bg-primary;
+    // Keyboard shortcuts
+    key-pressed(event) => {
+        // ESC: Stop generation or clear input
+        if event.text == Key.Escape {
+            if is-generating {
+                stop-generation();
+            } else if input-text != "" {
+                input-text = "";
+            }
+            return accept;
+        }
+        return reject;
+    }
 
-    VerticalLayout {
+    // Auto-scroll to bottom when messages change during generation
+    changed messages => {
+        if is-generating && messages.length > 0 {
+            // Scroll to bottom: negative viewport-y shows content from bottom
+            chat-scroll.viewport-y = min(0, chat-scroll.visible-height - chat-scroll.viewport-height);
+        }
+    }
+
+    Rectangle {
+        background: AppTheme.dark.bg-primary;
+
+        VerticalLayout {
+        // Model header
+        ChatHeader {
+            model-name: root.model-name;
+            model-loaded: root.model-loaded;
+            session-title: root.session-title;
+            tok-per-sec: root.tok-per-sec;
+            is-generating: root.is-generating;
+            available-models: root.available-models;
+            new-chat => { root.new-chat(); }
+            rename-session(title) => { root.rename-session(title); }
+            select-model(id) => { root.header-select-model(id); }
+        }
+
+        // Separator below header
+        Rectangle {
+            height: 1px;
+            background: AppTheme.dark.border;
+        }
+
         // Messages area
-        ScrollView {
+        chat-scroll := ScrollView {
             vertical-stretch: 1;
 
-            VerticalLayout {
+            chat-content := VerticalLayout {
                 padding: 20px;
                 spacing: 12px;
                 alignment: start;
@@ -351,14 +928,20 @@ component ChatView inherits Rectangle {
                     message: msg;
                 }
 
-                // Generating indicator
+                // Generating indicator with spinner
                 if is-generating: Rectangle {
                     height: 40px;
                     background: transparent;
 
                     HorizontalLayout {
                         padding-left: 44px;
+                        spacing: 10px;
                         alignment: start;
+
+                        Spinner {
+                            size: 18px;
+                            spinner-color: AppTheme.dark.accent;
+                        }
 
                         Text {
                             text: "clowd is thinking...";
@@ -408,11 +991,26 @@ component ChatView inherits Rectangle {
                     width: 72px;
                     height: 40px;
 
-                    send-btn := Button {
+                    if is-generating: Rectangle {
                         width: 100%;
                         height: 100%;
-                        text: is-generating ? "..." : "Send";
-                        enabled: input-text != "" && !is-generating;
+                        border-radius: 6px;
+                        background: AppTheme.dark.bg-tertiary;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            Spinner {
+                                size: 20px;
+                                spinner-color: AppTheme.dark.text-secondary;
+                            }
+                        }
+                    }
+
+                    if !is-generating: send-btn := Button {
+                        width: 100%;
+                        height: 100%;
+                        text: "Send";
+                        enabled: input-text != "";
                         primary: true;
                         clicked => {
                             if input-text != "" {
@@ -422,6 +1020,7 @@ component ChatView inherits Rectangle {
                     }
                 }
             }
+        }
         }
     }
 }
@@ -516,6 +1115,394 @@ component ModelsView inherits Rectangle {
     }
 }
 
+// Document card component
+component DocumentCard inherits Rectangle {
+    in property <DocumentData> doc;
+    callback clicked;
+    callback delete;
+
+    height: 80px;
+    background: touch.has-hover ? #2a2a2a : AppTheme.dark.bg-tertiary;
+    border-radius: 8px;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+
+        // Format icon
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            background: doc.format == "pdf" ? #ef4444 :
+                       doc.format == "docx" ? #3b82f6 :
+                       doc.format == "txt" ? #6b7280 :
+                       doc.format == "md" ? #8b5cf6 :
+                       doc.format == "html" ? #f97316 :
+                       doc.format == "image" ? #10b981 :
+                       AppTheme.dark.bg-tertiary;
+
+            Text {
+                width: 100%;
+                height: 100%;
+                text: doc.format == "pdf" ? "PDF" :
+                      doc.format == "docx" ? "DOC" :
+                      doc.format == "txt" ? "TXT" :
+                      doc.format == "md" ? "MD" :
+                      doc.format == "html" ? "HTM" :
+                      doc.format == "image" ? "IMG" :
+                      "?";
+                color: white;
+                font-size: 11px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Document info
+        VerticalLayout {
+            spacing: 4px;
+            alignment: center;
+            horizontal-stretch: 1;
+
+            Text {
+                text: doc.title;
+                color: AppTheme.dark.text-primary;
+                font-size: 14px;
+                font-weight: 500;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: doc.size;
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                }
+
+                Text {
+                    text: "•";
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                }
+
+                Text {
+                    text: doc.chunks > 0 ? "\{doc.chunks} chunks" : "Processing...";
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                }
+
+                Text {
+                    text: "•";
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                }
+
+                Text {
+                    text: doc.added-at;
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                }
+            }
+
+            // Preview text
+            if doc.preview != "": Text {
+                text: doc.preview;
+                color: #6b7280;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        // Status indicator
+        Rectangle {
+            width: 80px;
+            height: 28px;
+            border-radius: 4px;
+            background: doc.status == "ready" ? #166534 :
+                       doc.status == "processing" ? #854d0e :
+                       #7f1d1d;
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+
+                if doc.status == "processing": Spinner {
+                    size: 12px;
+                    spinner-color: white;
+                }
+
+                Text {
+                    text: doc.status == "ready" ? "Ready" :
+                          doc.status == "processing" ? "..." :
+                          "Error";
+                    color: white;
+                    font-size: 11px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Delete button (visible on hover)
+        Rectangle {
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            background: delete-touch.has-hover ? #7f1d1d : transparent;
+            visible: touch.has-hover;
+
+            delete-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.delete(); }
+            }
+
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "×";
+                color: AppTheme.dark.text-secondary;
+                font-size: 18px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// Documents view
+component DocumentsView inherits Rectangle {
+    in property <[DocumentData]> documents;
+    in property <bool> is-adding: false;
+    in property <string> ocr-status: "";
+    callback add-document;
+    callback delete-document(string);
+    callback search-documents(string);
+
+    property <string> search-text: "";
+
+    background: AppTheme.dark.bg-primary;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 20px;
+
+        // Header
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: space-between;
+
+            Text {
+                text: "Documents";
+                color: AppTheme.dark.text-primary;
+                font-size: 22px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                // OCR status indicator (if applicable)
+                if ocr-status != "": Rectangle {
+                    height: 36px;
+                    border-radius: 6px;
+                    background: AppTheme.dark.bg-tertiary;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        alignment: center;
+
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: ocr-status == "available" ? AppTheme.dark.success : AppTheme.dark.warning;
+                        }
+
+                        Text {
+                            text: "OCR: " + ocr-status;
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                // Add document button
+                Rectangle {
+                    width: 140px;
+                    height: 36px;
+                    border-radius: 6px;
+                    background: add-btn-touch.has-hover ? #2563eb : AppTheme.dark.accent;
+
+                    add-btn-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if !is-adding {
+                                root.add-document();
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+
+                        if is-adding: Spinner {
+                            size: 14px;
+                            spinner-color: white;
+                        }
+
+                        Text {
+                            text: is-adding ? "Adding..." : "+ Add Document";
+                            color: white;
+                            font-size: 13px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Search bar
+        Rectangle {
+            height: 44px;
+            border-radius: 8px;
+            background: AppTheme.dark.bg-tertiary;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+
+                Text {
+                    text: "🔍";
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+
+                search-input := LineEdit {
+                    width: 100%;
+                    height: 100%;
+                    placeholder-text: "Search documents...";
+                    text <=> search-text;
+                    accepted => {
+                        root.search-documents(search-text);
+                    }
+                }
+            }
+        }
+
+        // Stats bar
+        Rectangle {
+            height: 48px;
+            border-radius: 8px;
+            background: AppTheme.dark.bg-secondary;
+            border-width: 1px;
+            border-color: AppTheme.dark.border;
+
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 24px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    Text {
+                        text: "\{documents.length}";
+                        color: AppTheme.dark.text-primary;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "documents";
+                        color: AppTheme.dark.text-secondary;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    background: AppTheme.dark.border;
+                }
+
+                Text {
+                    text: "Supports: PDF, DOCX, TXT, MD, HTML, Images (OCR)";
+                    color: AppTheme.dark.text-secondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Document list
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                for doc in documents: DocumentCard {
+                    doc: doc;
+                    clicked => {
+                        // TODO: Show document details
+                    }
+                    delete => { root.delete-document(doc.id); }
+                }
+
+                // Empty state
+                if documents.length == 0: Rectangle {
+                    height: 200px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+
+                        Text {
+                            text: "📄";
+                            font-size: 48px;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: "No documents yet";
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 16px;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: "Click \"Add Document\" to import files for RAG";
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Placeholder view component
 component PlaceholderView inherits Rectangle {
     in property <string> title;
@@ -543,11 +1530,1029 @@ component PlaceholderView inherits Rectangle {
     }
 }
 
+// Toggle switch component for boolean settings
+component ToggleSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    background: checked ? AppTheme.dark.accent : AppTheme.dark.bg-tertiary;
+    opacity: enabled ? 1.0 : 0.5;
+
+    animate background { duration: 150ms; }
+
+    toggle-touch := TouchArea {
+        mouse-cursor: enabled ? pointer : default;
+        clicked => {
+            if enabled {
+                checked = !checked;
+                toggled(checked);
+            }
+        }
+    }
+
+    // Toggle knob
+    Rectangle {
+        x: checked ? parent.width - self.width - 2px : 2px;
+        y: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: white;
+
+        animate x { duration: 150ms; }
+    }
+}
+
+// Number input with increment/decrement buttons
+component NumberInput inherits Rectangle {
+    in-out property <int> value: 0;
+    in property <int> min-value: 0;
+    in property <int> max-value: 99999;
+    in property <int> step: 1;
+    in property <bool> enabled: true;
+    callback changed(int);
+
+    width: 120px;
+    height: 32px;
+    border-radius: 6px;
+    background: AppTheme.dark.bg-tertiary;
+    opacity: enabled ? 1.0 : 0.5;
+
+    HorizontalLayout {
+        // Decrement button
+        Rectangle {
+            width: 28px;
+            height: 100%;
+            border-radius: 6px;
+            background: dec-touch.has-hover && enabled ? AppTheme.dark.bg-secondary : transparent;
+
+            dec-touch := TouchArea {
+                mouse-cursor: enabled ? pointer : default;
+                clicked => {
+                    if enabled && value > min-value {
+                        value = max(min-value, value - step);
+                        changed(value);
+                    }
+                }
+            }
+
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "−";
+                color: enabled ? AppTheme.dark.text-primary : AppTheme.dark.text-secondary;
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Value display
+        Rectangle {
+            horizontal-stretch: 1;
+
+            Text {
+                width: 100%;
+                height: 100%;
+                text: value;
+                color: AppTheme.dark.text-primary;
+                font-size: 13px;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // Increment button
+        Rectangle {
+            width: 28px;
+            height: 100%;
+            border-radius: 6px;
+            background: inc-touch.has-hover && enabled ? AppTheme.dark.bg-secondary : transparent;
+
+            inc-touch := TouchArea {
+                mouse-cursor: enabled ? pointer : default;
+                clicked => {
+                    if enabled && value < max-value {
+                        value = min(max-value, value + step);
+                        changed(value);
+                    }
+                }
+            }
+
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "+";
+                color: enabled ? AppTheme.dark.text-primary : AppTheme.dark.text-secondary;
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// Slider component for float values
+component SettingsSlider inherits Rectangle {
+    in-out property <float> value: 0.5;
+    in property <float> min-value: 0.0;
+    in property <float> max-value: 1.0;
+    in property <int> decimals: 2;
+    in property <bool> enabled: true;
+    callback changed(float);
+
+    width: 200px;
+    height: 32px;
+    opacity: enabled ? 1.0 : 0.5;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        // Slider track
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 6px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 3px;
+            background: AppTheme.dark.bg-tertiary;
+
+            // Filled portion
+            Rectangle {
+                width: parent.width * (value - min-value) / (max-value - min-value);
+                height: 100%;
+                border-radius: 3px;
+                background: AppTheme.dark.accent;
+            }
+
+            // Slider knob
+            Rectangle {
+                x: parent.width * (value - min-value) / (max-value - min-value) - self.width / 2;
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                background: white;
+                drop-shadow-color: #00000040;
+                drop-shadow-blur: 4px;
+            }
+
+            slider-touch := TouchArea {
+                mouse-cursor: enabled ? pointer : default;
+                clicked => {
+                    if enabled {
+                        value = min-value + (max-value - min-value) * (self.mouse-x / self.width);
+                        value = max(min-value, min(max-value, value));
+                        changed(value);
+                    }
+                }
+                moved => {
+                    if enabled && self.pressed {
+                        value = min-value + (max-value - min-value) * (self.mouse-x / self.width);
+                        value = max(min-value, min(max-value, value));
+                        changed(value);
+                    }
+                }
+            }
+        }
+
+        // Value display
+        Rectangle {
+            width: 50px;
+
+            Text {
+                width: 100%;
+                height: 100%;
+                text: round(value * 100) / 100;
+                color: AppTheme.dark.text-primary;
+                font-size: 13px;
+                font-weight: 500;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// Settings row with label and description
+component SettingsRow inherits Rectangle {
+    in property <string> label;
+    in property <string> description: "";
+
+    height: description == "" ? 40px : 52px;
+
+    HorizontalLayout {
+        spacing: 16px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+
+        // Label and description
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: label;
+                color: AppTheme.dark.text-primary;
+                font-size: 14px;
+                font-weight: 500;
+            }
+
+            if description != "": Text {
+                text: description;
+                color: AppTheme.dark.text-secondary;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+        }
+
+        // Slot for input widget
+        @children
+    }
+}
+
+// Section header for settings groups
+component SettingsSectionHeader inherits Rectangle {
+    in property <string> title;
+
+    height: 32px;
+
+    HorizontalLayout {
+        padding-top: 12px;
+        padding-bottom: 4px;
+
+        Text {
+            text: title;
+            color: AppTheme.dark.text-secondary;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+    }
+}
+
+// Tab button for settings sidebar
+component SettingsTabButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active: false;
+    callback clicked;
+
+    height: 36px;
+    border-radius: 6px;
+    background: active ? AppTheme.dark.bg-tertiary :
+                tab-touch.has-hover ? #1f1f1f : transparent;
+
+    tab-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        alignment: start;
+
+        Text {
+            width: 20px;
+            text: icon;
+            color: active ? AppTheme.dark.accent : AppTheme.dark.text-secondary;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: label;
+            color: active ? AppTheme.dark.text-primary : AppTheme.dark.text-secondary;
+            font-size: 13px;
+            font-weight: active ? 500 : 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Theme selector dropdown
+component ThemeSelector inherits Rectangle {
+    in-out property <string> value: "dark";
+    callback changed(string);
+
+    width: 120px;
+    height: 32px;
+    border-radius: 6px;
+    background: AppTheme.dark.bg-tertiary;
+
+    property <bool> expanded: false;
+
+    // Current selection
+    Rectangle {
+        width: 100%;
+        height: 32px;
+
+        theme-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { expanded = !expanded; }
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            spacing: 8px;
+
+            Text {
+                text: value == "dark" ? "Dark" : value == "light" ? "Light" : "System";
+                color: AppTheme.dark.text-primary;
+                font-size: 13px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Text {
+                text: expanded ? "▲" : "▼";
+                color: AppTheme.dark.text-secondary;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Dropdown options
+    if expanded: Rectangle {
+        y: 36px;
+        width: 100%;
+        height: 96px;
+        border-radius: 6px;
+        background: AppTheme.dark.bg-secondary;
+        border-width: 1px;
+        border-color: AppTheme.dark.border;
+
+        VerticalLayout {
+            padding: 4px;
+
+            for opt in [
+                { key: "dark", label: "Dark" },
+                { key: "light", label: "Light" },
+                { key: "system", label: "System" }
+            ]: Rectangle {
+                height: 28px;
+                border-radius: 4px;
+                background: opt-touch.has-hover ? AppTheme.dark.bg-tertiary : transparent;
+
+                opt-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        value = opt.key;
+                        expanded = false;
+                        changed(opt.key);
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+
+                    Text {
+                        text: opt.label;
+                        color: value == opt.key ? AppTheme.dark.accent : AppTheme.dark.text-primary;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Main settings view with tabbed navigation
+component SettingsView inherits Rectangle {
+    in-out property <SettingsData> settings;
+    in-out property <SettingsTab> current-tab: SettingsTab.Inference;
+    callback save-settings(SettingsData);
+    callback reset-settings;
+
+    background: AppTheme.dark.bg-primary;
+
+    HorizontalLayout {
+        // Settings sidebar
+        Rectangle {
+            width: 180px;
+            background: AppTheme.dark.bg-secondary;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 4px;
+
+                Text {
+                    text: "Settings";
+                    color: AppTheme.dark.text-primary;
+                    font-size: 18px;
+                    font-weight: 600;
+                }
+
+                Rectangle { height: 16px; }
+
+                SettingsTabButton {
+                    label: "Inference";
+                    icon: "⚡";
+                    active: current-tab == SettingsTab.Inference;
+                    clicked => { current-tab = SettingsTab.Inference; }
+                }
+
+                SettingsTabButton {
+                    label: "Storage";
+                    icon: "💾";
+                    active: current-tab == SettingsTab.Storage;
+                    clicked => { current-tab = SettingsTab.Storage; }
+                }
+
+                SettingsTabButton {
+                    label: "Chunking";
+                    icon: "📄";
+                    active: current-tab == SettingsTab.Chunking;
+                    clicked => { current-tab = SettingsTab.Chunking; }
+                }
+
+                SettingsTabButton {
+                    label: "Retrieval";
+                    icon: "🔍";
+                    active: current-tab == SettingsTab.Retrieval;
+                    clicked => { current-tab = SettingsTab.Retrieval; }
+                }
+
+                SettingsTabButton {
+                    label: "API";
+                    icon: "🌐";
+                    active: current-tab == SettingsTab.Api;
+                    clicked => { current-tab = SettingsTab.Api; }
+                }
+
+                SettingsTabButton {
+                    label: "Appearance";
+                    icon: "🎨";
+                    active: current-tab == SettingsTab.Appearance;
+                    clicked => { current-tab = SettingsTab.Appearance; }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                // Action buttons
+                Rectangle {
+                    height: 36px;
+                    border-radius: 6px;
+                    background: reset-touch.has-hover ? #7f1d1d : transparent;
+                    border-width: 1px;
+                    border-color: AppTheme.dark.border;
+
+                    reset-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.reset-settings(); }
+                    }
+
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "Reset to Defaults";
+                        color: AppTheme.dark.text-secondary;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle { height: 8px; }
+
+                Rectangle {
+                    height: 36px;
+                    border-radius: 6px;
+                    background: save-touch.has-hover ? #2563eb : AppTheme.dark.accent;
+
+                    save-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.save-settings(settings); }
+                    }
+
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "Save Settings";
+                        color: white;
+                        font-size: 13px;
+                        font-weight: 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Separator
+        Rectangle {
+            width: 1px;
+            background: AppTheme.dark.border;
+        }
+
+        // Settings content
+        Rectangle {
+            horizontal-stretch: 1;
+
+            ScrollView {
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 0px;
+                    alignment: start;
+
+                    // Inference settings
+                    if current-tab == SettingsTab.Inference: VerticalLayout {
+                        spacing: 0px;
+
+                        Text {
+                            text: "Inference Settings";
+                            color: AppTheme.dark.text-primary;
+                            font-size: 20px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Configure model inference parameters";
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 13px;
+                        }
+
+                        SettingsSectionHeader { title: "HARDWARE"; }
+
+                        SettingsRow {
+                            label: "Prefer GPU";
+                            description: "Use GPU acceleration when available";
+                            ToggleSwitch {
+                                checked: settings.prefer-gpu;
+                                toggled(v) => { settings.prefer-gpu = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "CPU Threads";
+                            description: "Number of threads (0 = auto-detect)";
+                            NumberInput {
+                                value: settings.n-threads;
+                                min-value: 0;
+                                max-value: 128;
+                                changed(v) => { settings.n-threads = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Memory-mapped Loading";
+                            description: "Use mmap for faster model loading";
+                            ToggleSwitch {
+                                checked: settings.use-mmap;
+                                toggled(v) => { settings.use-mmap = v; }
+                            }
+                        }
+
+                        SettingsSectionHeader { title: "CONTEXT"; }
+
+                        SettingsRow {
+                            label: "Context Size";
+                            description: "Maximum context window in tokens";
+                            NumberInput {
+                                value: settings.default-context-size;
+                                min-value: 512;
+                                max-value: 131072;
+                                step: 512;
+                                changed(v) => { settings.default-context-size = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Max Tokens";
+                            description: "Maximum tokens to generate";
+                            NumberInput {
+                                value: settings.max-tokens;
+                                min-value: 64;
+                                max-value: 32768;
+                                step: 64;
+                                changed(v) => { settings.max-tokens = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Batch Size";
+                            description: "Batch size for prompt processing";
+                            NumberInput {
+                                value: settings.batch-size;
+                                min-value: 64;
+                                max-value: 2048;
+                                step: 64;
+                                changed(v) => { settings.batch-size = v; }
+                            }
+                        }
+
+                        SettingsSectionHeader { title: "SAMPLING"; }
+
+                        SettingsRow {
+                            label: "Temperature";
+                            description: "Randomness (0 = deterministic, higher = more random)";
+                            SettingsSlider {
+                                value: settings.temperature;
+                                min-value: 0.0;
+                                max-value: 2.0;
+                                changed(v) => { settings.temperature = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Top P";
+                            description: "Nucleus sampling probability";
+                            SettingsSlider {
+                                value: settings.top-p;
+                                min-value: 0.0;
+                                max-value: 1.0;
+                                changed(v) => { settings.top-p = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Top K";
+                            description: "Top-K sampling (0 = disabled)";
+                            NumberInput {
+                                value: settings.top-k;
+                                min-value: 0;
+                                max-value: 200;
+                                changed(v) => { settings.top-k = v; }
+                            }
+                        }
+                    }
+
+                    // Storage settings
+                    if current-tab == SettingsTab.Storage: VerticalLayout {
+                        spacing: 0px;
+
+                        Text {
+                            text: "Storage Settings";
+                            color: AppTheme.dark.text-primary;
+                            font-size: 20px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Configure data storage locations";
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 13px;
+                        }
+
+                        SettingsSectionHeader { title: "DIRECTORIES"; }
+
+                        SettingsRow {
+                            label: "Data Directory";
+                            description: settings.data-dir;
+
+                            Rectangle {
+                                width: 200px;
+                                height: 32px;
+                                border-radius: 6px;
+                                background: AppTheme.dark.bg-tertiary;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+
+                                    Text {
+                                        text: "~/.clowd";
+                                        color: AppTheme.dark.text-secondary;
+                                        font-size: 13px;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Models Directory";
+                            description: settings.models-dir;
+
+                            Rectangle {
+                                width: 200px;
+                                height: 32px;
+                                border-radius: 6px;
+                                background: AppTheme.dark.bg-tertiary;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+
+                                    Text {
+                                        text: "~/.clowd/models";
+                                        color: AppTheme.dark.text-secondary;
+                                        font-size: 13px;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsSectionHeader { title: "DATABASE FILES"; }
+
+                        SettingsRow {
+                            label: "SQLite Database";
+                            description: "Primary metadata storage";
+
+                            Rectangle {
+                                width: 200px;
+                                height: 32px;
+                                border-radius: 6px;
+                                background: AppTheme.dark.bg-tertiary;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+
+                                    Text {
+                                        text: settings.sqlite-filename;
+                                        color: AppTheme.dark.text-primary;
+                                        font-size: 13px;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "DuckDB Database";
+                            description: "Analytics and vector storage";
+
+                            Rectangle {
+                                width: 200px;
+                                height: 32px;
+                                border-radius: 6px;
+                                background: AppTheme.dark.bg-tertiary;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+
+                                    Text {
+                                        text: settings.duckdb-filename;
+                                        color: AppTheme.dark.text-primary;
+                                        font-size: 13px;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Chunking settings
+                    if current-tab == SettingsTab.Chunking: VerticalLayout {
+                        spacing: 0px;
+
+                        Text {
+                            text: "Chunking Settings";
+                            color: AppTheme.dark.text-primary;
+                            font-size: 20px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Configure document chunking for RAG";
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 13px;
+                        }
+
+                        SettingsSectionHeader { title: "CHUNK PARAMETERS"; }
+
+                        SettingsRow {
+                            label: "Chunk Size";
+                            description: "Target chunk size in characters";
+                            NumberInput {
+                                value: settings.chunk-size;
+                                min-value: 100;
+                                max-value: 4096;
+                                step: 50;
+                                changed(v) => { settings.chunk-size = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Chunk Overlap";
+                            description: "Overlap between chunks in characters";
+                            NumberInput {
+                                value: settings.chunk-overlap;
+                                min-value: 0;
+                                max-value: 500;
+                                step: 10;
+                                changed(v) => { settings.chunk-overlap = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Minimum Chunk Size";
+                            description: "Smaller chunks will be merged";
+                            NumberInput {
+                                value: settings.min-chunk-size;
+                                min-value: 20;
+                                max-value: 500;
+                                step: 10;
+                                changed(v) => { settings.min-chunk-size = v; }
+                            }
+                        }
+                    }
+
+                    // Retrieval settings
+                    if current-tab == SettingsTab.Retrieval: VerticalLayout {
+                        spacing: 0px;
+
+                        Text {
+                            text: "Retrieval Settings";
+                            color: AppTheme.dark.text-primary;
+                            font-size: 20px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Configure hybrid search parameters";
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 13px;
+                        }
+
+                        SettingsSectionHeader { title: "SEARCH WEIGHTS"; }
+
+                        SettingsRow {
+                            label: "Keyword Weight";
+                            description: "Weight for BM25 keyword search (0.0-1.0)";
+                            SettingsSlider {
+                                value: settings.keyword-weight;
+                                min-value: 0.0;
+                                max-value: 1.0;
+                                changed(v) => { settings.keyword-weight = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Semantic Weight";
+                            description: "Weight for vector/semantic search (0.0-1.0)";
+                            SettingsSlider {
+                                value: settings.semantic-weight;
+                                min-value: 0.0;
+                                max-value: 1.0;
+                                changed(v) => { settings.semantic-weight = v; }
+                            }
+                        }
+
+                        SettingsSectionHeader { title: "RESULT PARAMETERS"; }
+
+                        SettingsRow {
+                            label: "Top K Results";
+                            description: "Number of results to return";
+                            NumberInput {
+                                value: settings.retrieval-top-k;
+                                min-value: 1;
+                                max-value: 100;
+                                changed(v) => { settings.retrieval-top-k = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "RRF Constant";
+                            description: "Reciprocal Rank Fusion constant (higher = more uniform)";
+                            SettingsSlider {
+                                value: settings.rrf-k;
+                                min-value: 1.0;
+                                max-value: 100.0;
+                                changed(v) => { settings.rrf-k = v; }
+                            }
+                        }
+                    }
+
+                    // API settings
+                    if current-tab == SettingsTab.Api: VerticalLayout {
+                        spacing: 0px;
+
+                        Text {
+                            text: "API Settings";
+                            color: AppTheme.dark.text-primary;
+                            font-size: 20px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Configure the local API server";
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 13px;
+                        }
+
+                        SettingsSectionHeader { title: "SERVER"; }
+
+                        SettingsRow {
+                            label: "Enable API";
+                            description: "Start local API server on launch";
+                            ToggleSwitch {
+                                checked: settings.api-enabled;
+                                toggled(v) => { settings.api-enabled = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Port";
+                            description: "API server port";
+                            NumberInput {
+                                value: settings.api-port;
+                                min-value: 1024;
+                                max-value: 65535;
+                                enabled: settings.api-enabled;
+                                changed(v) => { settings.api-port = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Host";
+                            description: "API server bind address";
+
+                            Rectangle {
+                                width: 150px;
+                                height: 32px;
+                                border-radius: 6px;
+                                background: AppTheme.dark.bg-tertiary;
+                                opacity: settings.api-enabled ? 1.0 : 0.5;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+
+                                    Text {
+                                        text: settings.api-host;
+                                        color: AppTheme.dark.text-primary;
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Appearance settings
+                    if current-tab == SettingsTab.Appearance: VerticalLayout {
+                        spacing: 0px;
+
+                        Text {
+                            text: "Appearance";
+                            color: AppTheme.dark.text-primary;
+                            font-size: 20px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Customize the look and feel";
+                            color: AppTheme.dark.text-secondary;
+                            font-size: 13px;
+                        }
+
+                        SettingsSectionHeader { title: "THEME"; }
+
+                        SettingsRow {
+                            label: "Color Theme";
+                            description: "Choose your preferred theme";
+                            ThemeSelector {
+                                value: settings.theme;
+                                changed(v) => { settings.theme = v; }
+                            }
+                        }
+
+                        SettingsRow {
+                            label: "Font Size";
+                            description: "Base font size in pixels";
+                            NumberInput {
+                                value: settings.font-size;
+                                min-value: 10;
+                                max-value: 24;
+                                changed(v) => { settings.font-size = v; }
+                            }
+                        }
+                    }
+
+                    // Bottom padding
+                    Rectangle { height: 40px; }
+                }
+            }
+        }
+    }
+}
+
 // Main application window
 export component App inherits Window {
     // Properties
     in property <string> app-title: "clowd";
     in property <string> status-text: "No model loaded";
+    in property <string> current-model-name: "No model loaded";
+    in property <string> current-session-title: "New Chat";
     in property <float> tok-per-sec: 0;
     in property <string> ram-usage: "";
     in property <bool> model-loaded: false;
@@ -556,6 +2561,8 @@ export component App inherits Window {
     // Data
     in property <[ChatMessageData]> messages: [];
     in property <[ModelInfoData]> models: [];
+    in property <[SessionData]> sessions: [];
+    in property <[DocumentData]> documents: [];
     in property <SystemInfoData> system-info: {
         ram-total: "16.0 GB",
         ram-available: "8.0 GB",
@@ -563,6 +2570,39 @@ export component App inherits Window {
         cpu-name: "Unknown CPU",
         gpu-name: "No GPU",
         storage-available: "100 GB",
+    };
+
+    // Document state
+    in property <bool> is-adding-document: false;
+    in property <string> ocr-status: "";
+
+    // Settings state
+    in-out property <SettingsData> settings: {
+        data-dir: "",
+        models-dir: "",
+        sqlite-filename: "clowd.db",
+        duckdb-filename: "analytics.duckdb",
+        default-context-size: 4096,
+        max-tokens: 2048,
+        prefer-gpu: true,
+        temperature: 0.7,
+        top-p: 0.9,
+        top-k: 40,
+        batch-size: 512,
+        n-threads: 0,
+        use-mmap: true,
+        chunk-size: 512,
+        chunk-overlap: 50,
+        min-chunk-size: 50,
+        keyword-weight: 0.5,
+        semantic-weight: 0.5,
+        retrieval-top-k: 10,
+        rrf-k: 60.0,
+        api-enabled: false,
+        api-port: 11434,
+        api-host: "127.0.0.1",
+        theme: "dark",
+        font-size: 14,
     };
 
     // State
@@ -573,6 +2613,18 @@ export component App inherits Window {
     callback send-message(string);
     callback select-model(string);
     callback navigate(View);
+    callback new-chat;
+    callback select-session(string);
+    callback delete-session(string);
+    callback rename-session(string);
+    callback stop-generation;
+    // Document callbacks
+    callback add-document;
+    callback delete-document(string);
+    callback search-documents(string);
+    // Settings callbacks
+    callback save-settings(SettingsData);
+    callback reset-settings;
 
     title: app-title;
     min-width: 800px;
@@ -667,8 +2719,16 @@ export component App inherits Window {
                     }
                 }
 
-                // Flexible spacer
-                Rectangle { vertical-stretch: 1; }
+                // Chat history panel (when in chat view) or flexible spacer
+                if current-view == View.Chat: HistoryPanel {
+                    vertical-stretch: 1;
+                    sessions: root.sessions;
+                    new-chat => { root.new-chat(); }
+                    select-session(id) => { root.select-session(id); }
+                    delete-session(id) => { root.delete-session(id); }
+                }
+
+                if current-view != View.Chat: Rectangle { vertical-stretch: 1; }
 
                 // Status bar
                 StatusBar {
@@ -694,8 +2754,17 @@ export component App inherits Window {
             if current-view == View.Chat: ChatView {
                 messages: root.messages;
                 is-generating: root.is-generating;
+                model-name: root.current-model-name;
+                model-loaded: root.model-loaded;
+                session-title: root.current-session-title;
+                tok-per-sec: root.tok-per-sec;
+                available-models: root.models;
                 input-text <=> root.chat-input;
                 send-message(msg) => { root.send-message(msg); }
+                new-chat => { root.new-chat(); }
+                rename-session(title) => { root.rename-session(title); }
+                header-select-model(id) => { root.select-model(id); }
+                stop-generation => { root.stop-generation(); }
             }
 
             if current-view == View.Models: ModelsView {
@@ -704,14 +2773,19 @@ export component App inherits Window {
                 select-model(id) => { root.select-model(id); }
             }
 
-            if current-view == View.Documents: PlaceholderView {
-                title: "Documents";
-                description: "Document management will be available in a future update.";
+            if current-view == View.Documents: DocumentsView {
+                documents: root.documents;
+                is-adding: root.is-adding-document;
+                ocr-status: root.ocr-status;
+                add-document => { root.add-document(); }
+                delete-document(id) => { root.delete-document(id); }
+                search-documents(query) => { root.search-documents(query); }
             }
 
-            if current-view == View.Settings: PlaceholderView {
-                title: "Settings";
-                description: "Settings will be available in a future update.";
+            if current-view == View.Settings: SettingsView {
+                settings <=> root.settings;
+                save-settings(s) => { root.save-settings(s); }
+                reset-settings => { root.reset-settings(); }
             }
         }
     }

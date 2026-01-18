@@ -9,6 +9,7 @@ members = [
     "crates/clowd-audio",
     "crates/clowd-tools",
     "crates/clowd-api",
+    "crates/clowd-scripting",
     "crates/clowd-ui",
 ]
 
@@ -41,7 +42,7 @@ chrono = { version = "0.4.38", features = ["serde"] }
 sysinfo = "0.32"
 
 # Storage
-rusqlite = { version = "0.31", features = ["bundled"] }
+rusqlite = { version = "0.31", features = ["bundled", "load_extension"] }
 duckdb = { version = "1.0", features = ["bundled"] }
 
 # Inference
@@ -66,3 +67,4 @@ clowd-search = { path = "crates/clowd-search" }
 clowd-audio = { path = "crates/clowd-audio" }
 clowd-tools = { path = "crates/clowd-tools" }
 clowd-api = { path = "crates/clowd-api" }
+clowd-scripting = { path = "crates/clowd-scripting" }

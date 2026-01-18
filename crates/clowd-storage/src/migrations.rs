@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use tracing::info;
 
 /// Current schema version.
-const CURRENT_VERSION: i32 = 1;
+const CURRENT_VERSION: i32 = 2;
 
 /// Run all pending migrations.
 pub fn run_migrations(conn: &Connection) -> Result<()> {
@@ -24,6 +24,9 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
 
     if current_version < 1 {
         migrate_v1(conn)?;
+    }
+    if current_version < 2 {
+        migrate_v2(conn)?;
     }
 
     Ok(())
@@ -139,6 +142,58 @@ fn migrate_v1(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+fn migrate_v2(conn: &Connection) -> Result<()> {
+    info!("Applying migration v2: chat history tables");
+
+    // Chat sessions table
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS chat_sessions (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            model_id TEXT,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            is_archived INTEGER DEFAULT 0
+        )",
+        [],
+    )
+    .map_err(|e| ClowdError::storage(format!("Failed to create chat_sessions table: {}", e)))?;
+
+    // Index on updated_at for sorting sessions by recency
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sessions_updated ON chat_sessions(updated_at DESC)",
+        [],
+    )
+    .map_err(|e| ClowdError::storage(format!("Failed to create sessions index: {}", e)))?;
+
+    // Chat messages table
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS chat_messages (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+        )",
+        [],
+    )
+    .map_err(|e| ClowdError::storage(format!("Failed to create chat_messages table: {}", e)))?;
+
+    // Index on session_id and position for efficient message retrieval
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_messages_session ON chat_messages(session_id, position)",
+        [],
+    )
+    .map_err(|e| ClowdError::storage(format!("Failed to create messages index: {}", e)))?;
+
+    record_migration(conn, 2)?;
+    info!("Migration v2 applied successfully");
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +218,8 @@ mod tests {
         assert!(tables.contains(&"jobs".to_string()));
         assert!(tables.contains(&"settings".to_string()));
         assert!(tables.contains(&"migrations".to_string()));
+        // v2 tables
+        assert!(tables.contains(&"chat_sessions".to_string()));
+        assert!(tables.contains(&"chat_messages".to_string()));
     }
 }
