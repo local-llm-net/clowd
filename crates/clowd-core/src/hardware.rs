@@ -199,6 +199,42 @@ pub fn calculate_compatibility(
     }
 }
 
+/// Live system stats for periodic updates.
+#[derive(Debug, Clone)]
+pub struct LiveStats {
+    /// CPU usage as percentage (0-100)
+    pub cpu_percent: f32,
+    /// RAM used in bytes
+    pub ram_used_bytes: u64,
+    /// RAM total in bytes
+    pub ram_total_bytes: u64,
+    /// Storage available in bytes
+    pub storage_available_bytes: u64,
+}
+
+/// Get live system stats (lightweight, for periodic updates).
+pub fn get_live_stats() -> LiveStats {
+    let mut sys = System::new();
+    sys.refresh_memory();
+    sys.refresh_cpu_usage();
+
+    // CPU usage needs a brief delay to get accurate reading
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    sys.refresh_cpu_usage();
+
+    let cpu_percent = sys.global_cpu_usage();
+    let ram_total = sys.total_memory();
+    let ram_available = sys.available_memory();
+    let ram_used = ram_total.saturating_sub(ram_available);
+
+    LiveStats {
+        cpu_percent,
+        ram_used_bytes: ram_used,
+        ram_total_bytes: ram_total,
+        storage_available_bytes: get_available_storage(),
+    }
+}
+
 /// Format bytes as human-readable string.
 pub fn format_bytes(bytes: u64) -> String {
     const KB: u64 = 1024;

@@ -8,7 +8,7 @@ static GLOBAL: MiMalloc = MiMalloc;
 use anyhow::Result;
 use chrono::Utc;
 use clowd_core::{
-    clowd_home, detect_system_info, format_bytes, is_ocr_available, prepare_file,
+    clowd_home, detect_system_info, format_bytes, get_live_stats, is_ocr_available, prepare_file,
     ChatSession, Config, DocFilter, Document, DocumentStatus, GpuVendor, IngestionOptions, StoredMessage,
 };
 use clowd_inference::{HFClient, InferenceEngine};
@@ -61,12 +61,14 @@ enum UiMessage {
     DownloadError { index: usize, error: String },
     /// Script execution result
     ScriptResult { result: String, error: Option<String>, msg_id: Option<String> },
-    /// Document added successfully
+    /// Document added successfully (initially with processing status)
     DocumentAdded { doc: DocumentData },
+    /// Document processing status update
+    DocumentProcessing { id: String, status: String, chunks: i32, preview: String },
+    /// Document operation cancelled (resets UI state)
+    DocumentCancelled,
     /// Document processing failed
     DocumentError { error: String },
-    /// Documents list refreshed
-    DocumentsRefreshed { docs: Vec<DocumentData> },
 }
 
 /// Parsed chat command
@@ -200,12 +202,26 @@ impl AppState {
     /// Refresh the documents list from storage
     fn refresh_documents(&self) {
         let filter = DocFilter::default();
-        if let Ok(docs) = self.storage.list_documents(&filter) {
-            let doc_data: Vec<DocumentData> = docs
-                .iter()
-                .map(|d| document_to_ui(d))
-                .collect();
-            self.documents.set_vec(doc_data);
+        match self.storage.list_documents(&filter) {
+            Ok(docs) => {
+                info!("Loaded {} documents from storage", docs.len());
+
+                // Clear existing and push new items (alternative to set_vec)
+                while self.documents.row_count() > 0 {
+                    self.documents.remove(0);
+                }
+
+                for doc in &docs {
+                    let doc_data = document_to_ui(doc);
+                    info!("Adding document to model: {} ({})", doc_data.title, doc_data.format);
+                    self.documents.push(doc_data);
+                }
+
+                info!("Documents VecModel now has {} items", self.documents.row_count());
+            }
+            Err(e) => {
+                error!("Failed to load documents: {}", e);
+            }
         }
     }
 
@@ -221,6 +237,8 @@ impl AppState {
             is_user: role == "user",
             has_thinking: false,
             thinking_content: SharedString::new(),
+            has_attachment: false,
+            attachment: ChatAttachment::default(),
         };
         self.messages.push(msg);
         msg_id
@@ -273,6 +291,8 @@ impl AppState {
                         is_user: m.role == "user",
                         has_thinking: false,
                         thinking_content: SharedString::new(),
+                        has_attachment: false,
+                        attachment: ChatAttachment::default(),
                     })
                     .collect();
                 self.messages.set_vec(chat_msgs);
@@ -672,8 +692,18 @@ fn main() -> Result<()> {
     app.set_messages(ModelRc::from(state.messages.clone()));
     app.set_models(ModelRc::from(state.models.clone()));
     app.set_sessions(ModelRc::from(state.sessions.clone()));
-    app.set_documents(ModelRc::from(state.documents.clone()));
+
+    // Load documents BEFORE binding to test if that helps
+    info!("Loading documents BEFORE binding to app...");
+    state.refresh_documents();
+    info!("Documents loaded: {} items in state.documents", state.documents.row_count());
+
+    // For documents, create ModelRc from pre-populated VecModel
+    let documents_model = ModelRc::from(state.documents.clone());
+    app.set_documents(documents_model);
     app.set_current_session_title(SharedString::from(&initial_title));
+
+    info!("Bound documents model with {} items", state.documents.row_count());
 
     // Set OCR status
     let ocr_status = if is_ocr_available() {
@@ -682,9 +712,6 @@ fn main() -> Result<()> {
         "not available"
     };
     app.set_ocr_status(SharedString::from(ocr_status));
-
-    // Load existing documents
-    state.refresh_documents();
 
     // Set initial settings from loaded config
     app.set_settings(config_to_settings_data(&config));
@@ -822,10 +849,43 @@ fn main() -> Result<()> {
                         }
                     }
                     UiMessage::DocumentAdded { doc } => {
+                        // Add document with initial "processing" status
+                        info!("DocumentAdded: Adding document '{}' to list", doc.title);
                         state_for_timer.documents.push(doc);
+                        info!("Documents VecModel now has {} items", state_for_timer.documents.row_count());
+                        if let Some(app) = app_weak_for_timer.upgrade() {
+                            app.set_status_text(SharedString::from("Processing document..."));
+                        }
+                    }
+                    UiMessage::DocumentProcessing { id, status, chunks, preview } => {
+                        // Update document status in the list
+                        let docs = &state_for_timer.documents;
+                        for i in 0..docs.row_count() {
+                            if let Some(mut d) = docs.row_data(i) {
+                                if d.id.as_str() == id {
+                                    d.status = SharedString::from(&status);
+                                    d.chunks = chunks;
+                                    if !preview.is_empty() {
+                                        d.preview = SharedString::from(&preview);
+                                    }
+                                    docs.set_row_data(i, d);
+                                    break;
+                                }
+                            }
+                        }
+                        // Update UI state based on status
+                        if let Some(app) = app_weak_for_timer.upgrade() {
+                            if status == "ready" {
+                                app.set_is_adding_document(false);
+                                app.set_status_text(SharedString::from("Document added successfully"));
+                            } else {
+                                app.set_status_text(SharedString::from(format!("Processing: {}", status)));
+                            }
+                        }
+                    }
+                    UiMessage::DocumentCancelled => {
                         if let Some(app) = app_weak_for_timer.upgrade() {
                             app.set_is_adding_document(false);
-                            app.set_status_text(SharedString::from("Document added successfully"));
                         }
                     }
                     UiMessage::DocumentError { error } => {
@@ -834,9 +894,6 @@ fn main() -> Result<()> {
                             app.set_status_text(SharedString::from(format!("Document error: {}", error)));
                         }
                         error!("Document error: {}", error);
-                    }
-                    UiMessage::DocumentsRefreshed { docs } => {
-                        state_for_timer.documents.set_vec(docs);
                     }
                 }
             }
@@ -852,12 +909,62 @@ fn main() -> Result<()> {
     let scripting_clone = scripting.clone();
 
     app.on_send_message(move |msg| {
-        let message = msg.to_string();
+        let mut message = msg.to_string();
+
+        // Check for pending attachment and process it
+        let attachment_context = if let Ok(path_str) = std::env::var("CLOWD_PENDING_ATTACHMENT_PATH") {
+            let path = std::path::Path::new(&path_str);
+            if path.exists() {
+                info!("Processing attached file: {:?}", path);
+
+                // Process the file to extract text
+                match prepare_file(path, IngestionOptions::default()) {
+                    Ok(prepared) => {
+                        let filename = path.file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("file");
+
+                        // Create context with extracted text
+                        let context = format!(
+                            "[Attached: {}]\n---\n{}\n---\n",
+                            filename,
+                            prepared.full_text.chars().take(8000).collect::<String>()
+                        );
+                        Some(context)
+                    }
+                    Err(e) => {
+                        warn!("Failed to process attachment: {}", e);
+                        Some(format!("[Attachment processing failed: {}]\n", e))
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        // Clear attachment state
+        std::env::remove_var("CLOWD_PENDING_ATTACHMENT_PATH");
+        if let Some(app) = app_weak.upgrade() {
+            app.set_has_pending_attachment(false);
+            app.set_pending_attachment(ChatAttachment::default());
+        }
+
+        // Prepend attachment context to message if present
+        if let Some(context) = attachment_context {
+            if message.is_empty() {
+                message = format!("{}Please describe this document.", context);
+            } else {
+                message = format!("{}{}", context, message);
+            }
+        }
+
         if message.is_empty() {
             return;
         }
 
-        info!("User sent: {}", message);
+        info!("User sent: {} chars", message.len());
 
         // Parse the command
         let command = parse_command(&message);
@@ -1352,8 +1459,29 @@ fn main() -> Result<()> {
     });
 
     // Handle navigation (for logging/future use)
+    let state_for_nav = state.clone();
+    let app_for_nav = app.as_weak();
     app.on_navigate(move |view| {
         info!("Navigated to: {:?}", view);
+        if view == View::Documents {
+            info!("Documents view active - Rust model has {} documents:", state_for_nav.documents.row_count());
+            for i in 0..state_for_nav.documents.row_count() {
+                if let Some(doc) = state_for_nav.documents.row_data(i) {
+                    info!("  - [{}] {} ({})", i, doc.title, doc.format);
+                }
+            }
+
+            // Also check what Slint sees
+            if let Some(app) = app_for_nav.upgrade() {
+                let slint_docs = app.get_documents();
+                info!("Slint documents model has {} items", slint_docs.row_count());
+                for i in 0..slint_docs.row_count() {
+                    if let Some(doc) = slint_docs.row_data(i) {
+                        info!("  Slint [{}] {} ({})", i, doc.title, doc.format);
+                    }
+                }
+            }
+        }
     });
 
     // Handle stop generation (ESC key)
@@ -1396,26 +1524,89 @@ fn main() -> Result<()> {
                 Ok(Some(path)) => {
                     info!("Selected file: {:?}", path);
 
-                    // Get file size
+                    // Get file info before processing
                     let file_size = std::fs::metadata(&path)
                         .map(|m| m.len())
                         .unwrap_or(0);
 
-                    // Prepare the document
+                    let title = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Unknown")
+                        .to_string();
+
+                    let format_ext = path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|s| s.to_lowercase())
+                        .unwrap_or_else(|| "txt".to_string());
+
+                    let format = match format_ext.as_str() {
+                        "png" | "jpg" | "jpeg" | "tiff" | "bmp" | "webp" | "gif" => "image",
+                        other => other,
+                    };
+
+                    // Generate a temporary ID for the document
+                    let doc_id = uuid::Uuid::new_v4();
+                    let doc_id_str = doc_id.to_string();
+
+                    // Send DocumentAdded immediately with "processing" status
+                    let initial_doc = DocumentData {
+                        id: SharedString::from(&doc_id_str),
+                        title: SharedString::from(&title),
+                        format: SharedString::from(format),
+                        size: SharedString::from(format_file_size(file_size)),
+                        chunks: 0,
+                        added_at: SharedString::from("Just now"),
+                        status: SharedString::from("processing"),
+                        preview: SharedString::from("Processing..."),
+                    };
+                    let _ = tx.send(UiMessage::DocumentAdded { doc: initial_doc });
+
+                    // Now process the document
+                    let _ = tx.send(UiMessage::DocumentProcessing {
+                        id: doc_id_str.clone(),
+                        status: "parsing".to_string(),
+                        chunks: 0,
+                        preview: String::new(),
+                    });
+
+                    // Prepare the document (parsing + chunking)
                     match prepare_file(&path, IngestionOptions::with_source(path.to_string_lossy())) {
-                        Ok(prepared) => {
-                            // Create document record
-                            let mut doc = prepared.document;
-                            doc.status = DocumentStatus::Indexed;
+                        Ok(mut prepared) => {
+                            // Update document with the generated ID
+                            prepared.document.id = doc_id;
                             let chunk_count = prepared.chunks.len();
 
+                            // Update chunks with the correct document ID
+                            for chunk in &mut prepared.chunks {
+                                chunk.document_id = doc_id;
+                            }
+
+                            let _ = tx.send(UiMessage::DocumentProcessing {
+                                id: doc_id_str.clone(),
+                                status: "chunking".to_string(),
+                                chunks: chunk_count as i32,
+                                preview: prepared.full_text.chars().take(100).collect::<String>(),
+                            });
+
                             // Store document
+                            let mut doc = prepared.document;
+                            doc.status = DocumentStatus::Indexed;
+
                             if let Err(e) = storage.upsert_document(&doc) {
                                 let _ = tx.send(UiMessage::DocumentError {
                                     error: format!("Failed to store document: {}", e),
                                 });
                                 return;
                             }
+
+                            let _ = tx.send(UiMessage::DocumentProcessing {
+                                id: doc_id_str.clone(),
+                                status: "indexing".to_string(),
+                                chunks: chunk_count as i32,
+                                preview: String::new(),
+                            });
 
                             // Store chunks
                             if let Err(e) = storage.insert_chunks(&prepared.chunks) {
@@ -1425,35 +1616,24 @@ fn main() -> Result<()> {
                                 return;
                             }
 
-                            // Determine format
-                            let format = path
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .map(|s| s.to_lowercase())
-                                .unwrap_or_else(|| "txt".to_string());
-
-                            let format = match format.as_str() {
-                                "png" | "jpg" | "jpeg" | "tiff" | "bmp" | "webp" | "gif" => "image",
-                                other => other,
-                            };
-
-                            let doc_data = DocumentData {
-                                id: SharedString::from(doc.id.to_string()),
-                                title: SharedString::from(&doc.title),
-                                format: SharedString::from(format),
-                                size: SharedString::from(format_file_size(file_size)),
+                            // Final status update: ready
+                            let _ = tx.send(UiMessage::DocumentProcessing {
+                                id: doc_id_str.clone(),
+                                status: "ready".to_string(),
                                 chunks: chunk_count as i32,
-                                added_at: SharedString::from("Just now"),
-                                status: SharedString::from("ready"),
-                                preview: SharedString::from(
-                                    prepared.full_text.chars().take(100).collect::<String>()
-                                ),
-                            };
+                                preview: prepared.full_text.chars().take(100).collect::<String>(),
+                            });
 
-                            let _ = tx.send(UiMessage::DocumentAdded { doc: doc_data });
                             info!("Document {} added with {} chunks", doc.title, chunk_count);
                         }
                         Err(e) => {
+                            // Update document status to error
+                            let _ = tx.send(UiMessage::DocumentProcessing {
+                                id: doc_id_str,
+                                status: "error".to_string(),
+                                chunks: 0,
+                                preview: format!("Error: {}", e),
+                            });
                             let _ = tx.send(UiMessage::DocumentError {
                                 error: format!("Failed to process document: {}", e),
                             });
@@ -1461,10 +1641,9 @@ fn main() -> Result<()> {
                     }
                 }
                 Ok(None) => {
-                    // User cancelled
-                    let _ = tx.send(UiMessage::DocumentError {
-                        error: "Cancelled".to_string(),
-                    });
+                    // User cancelled - just reset the UI state, not an error
+                    info!("Document selection cancelled");
+                    let _ = tx.send(UiMessage::DocumentCancelled);
                 }
                 Err(e) => {
                     let _ = tx.send(UiMessage::DocumentError {
@@ -1568,6 +1747,91 @@ fn main() -> Result<()> {
         *config_clone.borrow_mut() = default_config;
     });
 
+    // Handle attach file in chat
+    let app_weak = app.as_weak();
+    let _ui_tx_clone = ui_tx.clone();
+    app.on_attach_file(move || {
+        info!("Attach file requested");
+
+        let app_weak_clone = app_weak.clone();
+
+        std::thread::spawn(move || {
+            // Open file picker
+            let result = native_dialog::FileDialog::new()
+                .set_title("Attach File to Message")
+                .add_filter("Documents", &["pdf", "docx", "txt", "md", "html"])
+                .add_filter("Images", &["png", "jpg", "jpeg", "gif", "bmp", "webp"])
+                .add_filter("All Files", &["*"])
+                .show_open_single_file();
+
+            match result {
+                Ok(Some(path)) => {
+                    info!("Attached file: {:?}", path);
+
+                    let filename = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Unknown")
+                        .to_string();
+
+                    let format_ext = path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|s| s.to_lowercase())
+                        .unwrap_or_else(|| "txt".to_string());
+
+                    let format = match format_ext.as_str() {
+                        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" => "image",
+                        "pdf" => "pdf",
+                        _ => "txt",
+                    };
+
+                    let file_size = std::fs::metadata(&path)
+                        .map(|m| m.len())
+                        .unwrap_or(0);
+
+                    // Update UI with pending attachment
+                    slint::invoke_from_event_loop(move || {
+                        if let Some(app) = app_weak_clone.upgrade() {
+                            app.set_has_pending_attachment(true);
+                            app.set_pending_attachment(ChatAttachment {
+                                filename: SharedString::from(&filename),
+                                format: SharedString::from(format),
+                                preview: SharedString::from(""),
+                                size: SharedString::from(format_file_size(file_size)),
+                                processing: false,
+                            });
+                            // Store path for later processing
+                            app.set_status_text(SharedString::from(format!("Attached: {}", filename)));
+                        }
+                    }).ok();
+
+                    // Store the path in a global or pass it somehow
+                    // For now, we'll store it in an environment variable hack or use a RefCell
+                    // Better approach: store path as part of pending attachment preview
+                    std::env::set_var("CLOWD_PENDING_ATTACHMENT_PATH", path.to_string_lossy().to_string());
+                }
+                Ok(None) => {
+                    info!("File attachment cancelled");
+                }
+                Err(e) => {
+                    error!("File picker error: {}", e);
+                }
+            }
+        });
+    });
+
+    // Handle remove attachment
+    let app_weak = app.as_weak();
+    app.on_remove_attachment(move || {
+        info!("Remove attachment requested");
+        if let Some(app) = app_weak.upgrade() {
+            app.set_has_pending_attachment(false);
+            app.set_pending_attachment(ChatAttachment::default());
+        }
+        std::env::remove_var("CLOWD_PENDING_ATTACHMENT_PATH");
+    });
+
     // Animation timer for spinners (updates 20 times per second)
     let app_weak_for_anim = app.as_weak();
     let animation_timer = slint::Timer::default();
@@ -1581,6 +1845,35 @@ fn main() -> Result<()> {
                 let next = (current + 0.05) % 1.0;
                 AnimationTimer::get(&app).set_animation_tick(next);
             }
+        },
+    );
+
+    // Live system stats refresh timer (updates every 2 seconds)
+    let app_weak_for_stats = app.as_weak();
+    let stats_timer = slint::Timer::default();
+    stats_timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_secs(2),
+        move || {
+            // Get live stats in a thread to avoid blocking UI
+            let app_weak = app_weak_for_stats.clone();
+            std::thread::spawn(move || {
+                let stats = get_live_stats();
+                slint::invoke_from_event_loop(move || {
+                    if let Some(app) = app_weak.upgrade() {
+                        app.set_cpu_usage(SharedString::from(format!("{:.0}%", stats.cpu_percent)));
+                        app.set_ram_usage(SharedString::from(format!(
+                            "{} / {}",
+                            format_bytes(stats.ram_used_bytes),
+                            format_bytes(stats.ram_total_bytes)
+                        )));
+                        app.set_storage_free(SharedString::from(format!(
+                            "{} free",
+                            format_bytes(stats.storage_available_bytes)
+                        )));
+                    }
+                }).ok();
+            });
         },
     );
 
