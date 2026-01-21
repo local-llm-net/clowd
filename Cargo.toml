@@ -52,7 +52,10 @@ mullama = { path = "../mullama", features = ["async", "tokio-runtime"] }
 tantivy = "0.22"
 
 # UI
-slint = "1.7"
+iced = { version = "0.13", features = ["tokio", "advanced"] }
+rfd = "0.14"
+async-stream = "0.3"
+tokio-stream = "0.1"
 
 # Web server
 axum = "0.7"

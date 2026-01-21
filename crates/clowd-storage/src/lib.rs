@@ -7,3 +7,4 @@ pub mod vector;
 
 pub use sqlite::SqliteStorage;
 pub use traits::{Storage, VectorStorage};
+pub use vector::SqliteVecStorage;

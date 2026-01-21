@@ -26,12 +26,13 @@ thiserror.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-slint.workspace = true
+iced.workspace = true
+rfd.workspace = true
+sysinfo.workspace = true
+async-stream.workspace = true
+tokio-stream.workspace = true
 dirs = "5"
 walkdir = "2"
 mimalloc = "0.1"
-native-dialog = "0.7"
 uuid.workspace = true
-
-[build-dependencies]
-slint-build = "1.7"
+rusqlite.workspace = true

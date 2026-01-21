@@ -1,7 +1,7 @@
-//! clowd-ui: Slint-based UI for the clowd application.
+//! clowd-ui: Iced-based UI for the clowd application.
 //!
-//! This crate provides the main UI components and the application entry point.
-//! The actual Slint types are generated in the binary crate via slint::include_modules!().
+//! This crate provides the main UI components and the application entry point
+//! using the Iced GUI framework with an Elm-like architecture.
 
 // Re-export dependencies that the binary might need
 pub use clowd_core;

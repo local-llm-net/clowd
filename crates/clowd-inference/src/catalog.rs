@@ -110,6 +110,18 @@ impl ModelCatalog {
                 description: Some("Compact and efficient chat model".to_string()),
             },
             ModelInfo {
+                id: "snowflake-arctic-embed-xs".to_string(),
+                name: "Snowflake Arctic Embed XS".to_string(),
+                hf_repo: "ChristianAzinn/snowflake-arctic-embed-xs-gguf".to_string(),
+                hf_file: "snowflake-arctic-embed-xs-f16.gguf".to_string(),
+                model_type: ModelType::Embedding,
+                size_bytes: 45 * 1024 * 1024,     // ~45 MB
+                ram_required: 100 * 1024 * 1024,  // 100 MB RAM
+                quantizations: vec!["f16".to_string(), "Q8_0".to_string()],
+                tags: vec!["embedding".to_string(), "tiny".to_string(), "fast".to_string(), "default".to_string()],
+                description: Some("Tiny but powerful embedding model (22M params, 384 dims) - Default".to_string()),
+            },
+            ModelInfo {
                 id: "nomic-embed-text".to_string(),
                 name: "Nomic Embed Text".to_string(),
                 hf_repo: "nomic-ai/nomic-embed-text-v1.5-GGUF".to_string(),
@@ -155,6 +167,21 @@ impl ModelCatalog {
     /// Get installed models.
     pub fn installed_models(&self) -> &[InstalledModel] {
         &self.installed
+    }
+
+    /// Get a model by ID.
+    pub fn get_model(&self, model_id: &str) -> Option<&ModelInfo> {
+        self.available.iter().find(|m| m.id == model_id)
+    }
+
+    /// Get the default embedding model.
+    pub fn default_embedding_model() -> &'static str {
+        "snowflake-arctic-embed-xs"
+    }
+
+    /// Get the default embedding model dimensions.
+    pub fn default_embedding_dimensions() -> usize {
+        384
     }
 
     /// Calculate compatibility tier for a model.
