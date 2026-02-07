@@ -1,0 +1,257 @@
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import type { ChatSession, ChatMessage, Attachment, RagContextItem, TokenEvent } from '@/types'
+import { useAppStore } from './app'
+
+export const useChatStore = defineStore('chat', () => {
+  const appStore = useAppStore()
+
+  // State
+  const sessions = ref<ChatSession[]>([])
+  const currentSessionId = ref<string | null>(null)
+  const messages = ref<ChatMessage[]>([])
+  const inputText = ref('')
+  const isGenerating = ref(false)
+  const tokensPerSecond = ref(0)
+  const totalTokens = ref(0)
+  const ragEnabled = ref(false)
+  const ragContext = ref<RagContextItem[]>([])
+  const pendingAttachment = ref<Attachment | null>(null)
+  const streamingMessageId = ref<number | null>(null)
+  const isLoading = ref(false)
+
+  // Computed
+  const currentSession = computed(() =>
+    sessions.value.find((s) => s.id === currentSessionId.value)
+  )
+
+  const hasActiveSession = computed(() => currentSessionId.value !== null)
+
+  // Actions
+  async function loadSessions() {
+    isLoading.value = true
+    try {
+      sessions.value = await invoke<ChatSession[]>('get_sessions', { limit: 100 })
+    } catch (error) {
+      console.error('Failed to load sessions:', error)
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  async function createSession(): Promise<ChatSession> {
+    try {
+      const session = await invoke<ChatSession>('create_session')
+      sessions.value.unshift(session)
+      await selectSession(session.id)
+      return session
+    } catch (error) {
+      console.error('Failed to create session:', error)
+      throw error
+    }
+  }
+
+  async function selectSession(id: string) {
+    // Deactivate previous session
+    sessions.value.forEach((s) => (s.isActive = false))
+
+    // Activate new session
+    const session = sessions.value.find((s) => s.id === id)
+    if (session) {
+      session.isActive = true
+      currentSessionId.value = id
+
+      // Load messages for this session
+      try {
+        messages.value = await invoke<ChatMessage[]>('get_session_messages', {
+          sessionId: id,
+        })
+      } catch (error) {
+        console.error('Failed to load messages:', error)
+        messages.value = []
+      }
+    }
+  }
+
+  async function deleteSession(id: string) {
+    try {
+      await invoke('delete_session', { sessionId: id })
+      sessions.value = sessions.value.filter((s) => s.id !== id)
+
+      if (currentSessionId.value === id) {
+        currentSessionId.value = null
+        messages.value = []
+      }
+    } catch (error) {
+      console.error('Failed to delete session:', error)
+      throw error
+    }
+  }
+
+  async function renameSession(id: string, title: string) {
+    try {
+      await invoke('rename_session', { sessionId: id, title })
+      const session = sessions.value.find((s) => s.id === id)
+      if (session) {
+        session.title = title
+      }
+    } catch (error) {
+      console.error('Failed to rename session:', error)
+      throw error
+    }
+  }
+
+  async function sendMessage() {
+    if (!inputText.value.trim() || !currentSessionId.value || isGenerating.value) {
+      return
+    }
+
+    const content = inputText.value.trim()
+    inputText.value = ''
+
+    // Add user message to UI immediately
+    const userMessage: ChatMessage = {
+      id: Date.now(),
+      role: 'user',
+      content,
+      createdAt: new Date().toISOString(),
+    }
+    messages.value.push(userMessage)
+
+    // Prepare assistant message placeholder
+    const assistantMessage: ChatMessage = {
+      id: Date.now() + 1,
+      role: 'assistant',
+      content: '',
+      createdAt: new Date().toISOString(),
+      isStreaming: true,
+    }
+    messages.value.push(assistantMessage)
+    streamingMessageId.value = assistantMessage.id
+
+    isGenerating.value = true
+    tokensPerSecond.value = 0
+    totalTokens.value = 0
+    appStore.setStatus('Generating...')
+
+    try {
+      // If RAG is enabled, retrieve context first
+      if (ragEnabled.value) {
+        ragContext.value = await invoke<RagContextItem[]>('retrieve_context', {
+          query: content,
+          topK: 5,
+        })
+      }
+
+      // Send message (will stream via events)
+      await invoke<number>('send_message', {
+        sessionId: currentSessionId.value,
+        content,
+        useRag: ragEnabled.value,
+        maxTokens: 2048,
+      })
+    } catch (error) {
+      console.error('Failed to send message:', error)
+      // Remove streaming message on error
+      messages.value = messages.value.filter((m) => m.id !== assistantMessage.id)
+      appStore.setStatus('Generation failed')
+    }
+  }
+
+  async function stopGeneration() {
+    try {
+      await invoke('stop_generation')
+      isGenerating.value = false
+      appStore.setStatus('Ready')
+    } catch (error) {
+      console.error('Failed to stop generation:', error)
+    }
+  }
+
+  function appendToken(messageId: number, token: string) {
+    const message = messages.value.find((m) => m.id === messageId)
+    if (message) {
+      message.content += token
+      totalTokens.value++
+    }
+  }
+
+  function finishGeneration(messageId: number) {
+    const message = messages.value.find((m) => m.id === messageId)
+    if (message) {
+      message.isStreaming = false
+    }
+    isGenerating.value = false
+    streamingMessageId.value = null
+    appStore.setStatus('Ready')
+  }
+
+  function toggleRag() {
+    ragEnabled.value = !ragEnabled.value
+    if (!ragEnabled.value) {
+      ragContext.value = []
+    }
+  }
+
+  function setAttachment(attachment: Attachment | null) {
+    pendingAttachment.value = attachment
+  }
+
+  function clearRagContext() {
+    ragContext.value = []
+  }
+
+  // Setup event listeners
+  async function setupListeners() {
+    await listen<TokenEvent>('chat:token', (event) => {
+      const { messageId, token, isDone } = event.payload
+
+      if (isDone) {
+        finishGeneration(streamingMessageId.value ?? messageId)
+      } else {
+        appendToken(streamingMessageId.value ?? messageId, token)
+      }
+    })
+
+    await listen<{ messageId: number; error: string }>('chat:error', (event) => {
+      console.error('Generation error:', event.payload.error)
+      finishGeneration(event.payload.messageId)
+      appStore.setStatus('Generation failed')
+    })
+  }
+
+  return {
+    // State
+    sessions,
+    currentSessionId,
+    messages,
+    inputText,
+    isGenerating,
+    tokensPerSecond,
+    totalTokens,
+    ragEnabled,
+    ragContext,
+    pendingAttachment,
+    streamingMessageId,
+    isLoading,
+    // Computed
+    currentSession,
+    hasActiveSession,
+    // Actions
+    loadSessions,
+    createSession,
+    selectSession,
+    deleteSession,
+    renameSession,
+    sendMessage,
+    stopGeneration,
+    appendToken,
+    finishGeneration,
+    toggleRag,
+    setAttachment,
+    clearRagContext,
+    setupListeners,
+  }
+})

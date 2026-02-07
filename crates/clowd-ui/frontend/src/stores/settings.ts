@@ -1,0 +1,132 @@
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import type { SettingsData, SettingsTab } from '@/types'
+import { defaultSettings } from '@/types/settings'
+
+export const useSettingsStore = defineStore('settings', () => {
+  // State
+  const currentTab = ref<SettingsTab>('inference')
+  const data = ref<SettingsData>({ ...defaultSettings })
+  const originalData = ref<SettingsData>({ ...defaultSettings })
+  const isLoading = ref(false)
+  const isSaving = ref(false)
+
+  // Computed
+  const hasUnsavedChanges = computed(() => {
+    return JSON.stringify(data.value) !== JSON.stringify(originalData.value)
+  })
+
+  // Actions
+  function setTab(tab: SettingsTab) {
+    currentTab.value = tab
+  }
+
+  async function loadSettings() {
+    isLoading.value = true
+    try {
+      const settings = await invoke<SettingsData>('get_settings')
+      data.value = settings
+      originalData.value = JSON.parse(JSON.stringify(settings))
+    } catch (error) {
+      console.error('Failed to load settings:', error)
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  async function saveSettings() {
+    isSaving.value = true
+    try {
+      await invoke('save_settings', { settings: data.value })
+      originalData.value = JSON.parse(JSON.stringify(data.value))
+    } catch (error) {
+      console.error('Failed to save settings:', error)
+      throw error
+    } finally {
+      isSaving.value = false
+    }
+  }
+
+  async function resetSettings() {
+    isLoading.value = true
+    try {
+      const settings = await invoke<SettingsData>('reset_settings')
+      data.value = settings
+      originalData.value = JSON.parse(JSON.stringify(settings))
+    } catch (error) {
+      console.error('Failed to reset settings:', error)
+      throw error
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  function discardChanges() {
+    data.value = JSON.parse(JSON.stringify(originalData.value))
+  }
+
+  function updateInference<K extends keyof SettingsData['inference']>(
+    key: K,
+    value: SettingsData['inference'][K]
+  ) {
+    data.value.inference[key] = value
+  }
+
+  function updateModels<K extends keyof SettingsData['models']>(
+    key: K,
+    value: SettingsData['models'][K]
+  ) {
+    data.value.models[key] = value
+  }
+
+  function updateChunking<K extends keyof SettingsData['chunking']>(
+    key: K,
+    value: SettingsData['chunking'][K]
+  ) {
+    data.value.chunking[key] = value
+  }
+
+  function updateRetrieval<K extends keyof SettingsData['retrieval']>(
+    key: K,
+    value: SettingsData['retrieval'][K]
+  ) {
+    data.value.retrieval[key] = value
+  }
+
+  function updateApi<K extends keyof SettingsData['api']>(
+    key: K,
+    value: SettingsData['api'][K]
+  ) {
+    data.value.api[key] = value
+  }
+
+  function updateAppearance<K extends keyof SettingsData['appearance']>(
+    key: K,
+    value: SettingsData['appearance'][K]
+  ) {
+    data.value.appearance[key] = value
+  }
+
+  return {
+    // State
+    currentTab,
+    data,
+    isLoading,
+    isSaving,
+    // Computed
+    hasUnsavedChanges,
+    // Actions
+    setTab,
+    loadSettings,
+    saveSettings,
+    resetSettings,
+    discardChanges,
+    updateInference,
+    updateModels,
+    updateChunking,
+    updateRetrieval,
+    updateApi,
+    updateAppearance,
+  }
+})

@@ -51,9 +51,9 @@ mullama = { path = "../mullama", features = ["async", "tokio-runtime"] }
 # Search
 tantivy = "0.22"
 
-# UI
-iced = { version = "0.13", features = ["tokio", "advanced"] }
-rfd = "0.14"
+# UI - Tauri
+tauri = { version = "2", features = ["devtools"] }
+tauri-build = { version = "2", features = [] }
 async-stream = "0.3"
 tokio-stream = "0.1"
 

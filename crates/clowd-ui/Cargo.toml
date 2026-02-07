@@ -8,7 +8,11 @@ license.workspace = true
 name = "clowd"
 path = "src/main.rs"
 
+[build-dependencies]
+tauri-build.workspace = true
+
 [dependencies]
+# Internal crates
 clowd-core.workspace = true
 clowd-storage.workspace = true
 clowd-analytics.workspace = true
@@ -18,19 +22,34 @@ clowd-audio.workspace = true
 clowd-tools.workspace = true
 clowd-api.workspace = true
 clowd-scripting.workspace = true
+
+# Tauri
+tauri.workspace = true
+
+# Async runtime
 tokio.workspace = true
-chrono.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-anyhow.workspace = true
-tracing.workspace = true
-tracing-subscriber.workspace = true
-iced.workspace = true
-rfd.workspace = true
-sysinfo.workspace = true
 async-stream.workspace = true
 tokio-stream.workspace = true
+
+# Serialization
+serde.workspace = true
+serde_json.workspace = true
+
+# Date/time
+chrono.workspace = true
+
+# Error handling
+thiserror.workspace = true
+anyhow.workspace = true
+
+# Logging
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# System
+sysinfo.workspace = true
+
+# Utilities
 dirs = "5"
 walkdir = "2"
 mimalloc = "0.1"

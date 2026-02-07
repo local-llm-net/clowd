@@ -1,14 +1,15 @@
-//! clowd-ui: Iced-based UI for the clowd application.
+//! Clowd UI - Tauri desktop application
 //!
-//! This crate provides the main UI components and the application entry point
-//! using the Iced GUI framework with an Elm-like architecture.
+//! This crate provides the desktop UI for the Clowd local LLM application,
+//! built with Tauri, Vue.js, and TailwindCSS.
 
-// Re-export dependencies that the binary might need
-pub use clowd_core;
-pub use clowd_storage;
-pub use clowd_analytics;
-pub use clowd_inference;
-pub use clowd_search;
-pub use clowd_audio;
-pub use clowd_tools;
-pub use clowd_api;
+pub mod commands;
+pub mod error;
+pub mod events;
+pub mod state;
+pub mod utils;
+
+pub use commands::*;
+pub use error::*;
+pub use events::*;
+pub use state::*;
