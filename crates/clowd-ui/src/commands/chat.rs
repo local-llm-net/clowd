@@ -186,30 +186,70 @@ pub async fn send_message(
     // Spawn generation task
     tokio::spawn(async move {
         let mut full_response = String::new();
+        let mut token_count = 0;
+
+        tracing::info!("Starting generation for message_id: {}", assistant_position);
 
         // Get the stream from the engine
         let engine_guard = engine.read().await;
         match engine_guard.generate_chat_streaming(&prompt, max_tokens).await {
             Ok(mut rx) => {
+                tracing::info!("Got streaming receiver, waiting for tokens...");
+
                 while let Some(chat_token) = rx.recv().await {
                     // Check stop flag
                     if *stop_flag.read().await {
+                        tracing::info!("Generation stopped by user");
+                        break;
+                    }
+
+                    // Check for error messages from the inference engine
+                    if chat_token.is_done && chat_token.text.starts_with("Error") {
+                        tracing::error!("Generation error: {}", chat_token.text);
+                        full_response = chat_token.text.clone();
+                        // Emit the error as a token so the user can see it
+                        let _ = window_clone.emit("chat:token", TokenEvent {
+                            message_id: assistant_position,
+                            token: chat_token.text,
+                            is_done: false,
+                        });
                         break;
                     }
 
                     if chat_token.is_done {
+                        tracing::info!("Generation complete, {} tokens generated", token_count);
                         break;
                     }
 
+                    token_count += 1;
                     full_response.push_str(&chat_token.text);
 
+                    // Log every 10 tokens
+                    if token_count % 10 == 1 {
+                        tracing::debug!("Token {}: '{}'", token_count, chat_token.text);
+                    }
+
                     // Emit token event
-                    let _ = window_clone.emit("chat:token", TokenEvent {
+                    if let Err(e) = window_clone.emit("chat:token", TokenEvent {
                         message_id: assistant_position,
                         token: chat_token.text,
                         is_done: false,
+                    }) {
+                        tracing::warn!("Failed to emit token event: {}", e);
+                    }
+                }
+
+                // If no tokens were generated, it's likely a model error
+                if token_count == 0 && full_response.is_empty() {
+                    full_response = "Model failed to generate response. Try reloading the model or using a different model.".to_string();
+                    let _ = window_clone.emit("chat:token", TokenEvent {
+                        message_id: assistant_position,
+                        token: full_response.clone(),
+                        is_done: false,
                     });
                 }
+
+                tracing::info!("Generation finished, storing message ({} chars)", full_response.len());
 
                 // Store assistant message
                 let assistant_msg = StoredMessage::new(
@@ -223,11 +263,13 @@ pub async fn send_message(
                 }
 
                 // Emit done event
-                let _ = window_clone.emit("chat:token", TokenEvent {
+                if let Err(e) = window_clone.emit("chat:token", TokenEvent {
                     message_id: assistant_position,
                     token: String::new(),
                     is_done: true,
-                });
+                }) {
+                    tracing::warn!("Failed to emit done event: {}", e);
+                }
             }
             Err(e) => {
                 tracing::error!("Failed to start generation: {}", e);

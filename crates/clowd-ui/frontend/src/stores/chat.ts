@@ -113,23 +113,24 @@ export const useChatStore = defineStore('chat', () => {
 
     // Add user message to UI immediately
     const userMessage: ChatMessage = {
-      id: Date.now(),
+      id: messages.value.length,
       role: 'user',
       content,
       createdAt: new Date().toISOString(),
     }
     messages.value.push(userMessage)
 
-    // Prepare assistant message placeholder
+    // Create assistant message placeholder BEFORE calling backend
+    // We'll use a temporary ID that will be updated when we get the real ID
+    const tempAssistantId = -1
     const assistantMessage: ChatMessage = {
-      id: Date.now() + 1,
+      id: tempAssistantId,
       role: 'assistant',
       content: '',
       createdAt: new Date().toISOString(),
       isStreaming: true,
     }
     messages.value.push(assistantMessage)
-    streamingMessageId.value = assistantMessage.id
 
     isGenerating.value = true
     tokensPerSecond.value = 0
@@ -145,17 +146,22 @@ export const useChatStore = defineStore('chat', () => {
         })
       }
 
-      // Send message (will stream via events)
-      await invoke<number>('send_message', {
+      // Send message (will stream via events) - returns the assistant message ID
+      const assistantId = await invoke<number>('send_message', {
         sessionId: currentSessionId.value,
         content,
         useRag: ragEnabled.value,
         maxTokens: 2048,
       })
+
+      // Update the assistant message with the real ID from backend
+      assistantMessage.id = assistantId
+      streamingMessageId.value = assistantId
     } catch (error) {
       console.error('Failed to send message:', error)
-      // Remove streaming message on error
-      messages.value = messages.value.filter((m) => m.id !== assistantMessage.id)
+      // Remove the placeholder message on error
+      messages.value = messages.value.filter((m) => m.id !== tempAssistantId)
+      isGenerating.value = false
       appStore.setStatus('Generation failed')
     }
   }
@@ -171,7 +177,12 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function appendToken(messageId: number, token: string) {
-    const message = messages.value.find((m) => m.id === messageId)
+    // Find the message by ID, or fall back to the last streaming message
+    let message = messages.value.find((m) => m.id === messageId)
+    if (!message) {
+      // Find any streaming assistant message
+      message = messages.value.find((m) => m.role === 'assistant' && m.isStreaming)
+    }
     if (message) {
       message.content += token
       totalTokens.value++
@@ -179,7 +190,11 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function finishGeneration(messageId: number) {
-    const message = messages.value.find((m) => m.id === messageId)
+    // Find the message by ID, or fall back to the last streaming message
+    let message = messages.value.find((m) => m.id === messageId)
+    if (!message) {
+      message = messages.value.find((m) => m.role === 'assistant' && m.isStreaming)
+    }
     if (message) {
       message.isStreaming = false
     }
