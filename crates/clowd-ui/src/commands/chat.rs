@@ -224,18 +224,18 @@ pub async fn send_message(
                     token_count += 1;
                     full_response.push_str(&chat_token.text);
 
-                    // Log every 10 tokens
-                    if token_count % 10 == 1 {
-                        tracing::debug!("Token {}: '{}'", token_count, chat_token.text);
-                    }
+                    // Log every token for debugging
+                    tracing::info!("Token {}: '{}' (emitting to frontend)", token_count, chat_token.text);
 
                     // Emit token event
-                    if let Err(e) = window_clone.emit("chat:token", TokenEvent {
+                    let emit_result = window_clone.emit("chat:token", TokenEvent {
                         message_id: assistant_position,
                         token: chat_token.text,
                         is_done: false,
-                    }) {
-                        tracing::warn!("Failed to emit token event: {}", e);
+                    });
+                    match &emit_result {
+                        Ok(_) => tracing::info!("Token {} emitted successfully", token_count),
+                        Err(e) => tracing::error!("Failed to emit token {}: {}", token_count, e),
                     }
                 }
 

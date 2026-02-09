@@ -3,6 +3,14 @@ import { createPinia } from 'pinia'
 import router from './router'
 import App from './App.vue'
 import './assets/styles/main.css'
+import { listen } from '@tauri-apps/api/event'
+
+// Debug: Listen for all chat:token events at the app level
+listen('chat:token', (event) => {
+  console.log('[GLOBAL] Received chat:token event:', event)
+}).then(() => {
+  console.log('[GLOBAL] Registered chat:token listener')
+})
 
 const app = createApp(App)
 

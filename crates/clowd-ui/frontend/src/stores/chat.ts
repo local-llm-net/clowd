@@ -220,12 +220,17 @@ export const useChatStore = defineStore('chat', () => {
 
   // Setup event listeners
   async function setupListeners() {
+    console.log('[ChatStore] Setting up event listeners...')
+
     await listen<TokenEvent>('chat:token', (event) => {
+      console.log('[ChatStore] Received chat:token event:', event.payload)
       const { messageId, token, isDone } = event.payload
 
       if (isDone) {
+        console.log('[ChatStore] Generation done for message:', messageId)
         finishGeneration(streamingMessageId.value ?? messageId)
       } else {
+        console.log('[ChatStore] Appending token:', token, 'to message:', streamingMessageId.value ?? messageId)
         appendToken(streamingMessageId.value ?? messageId, token)
       }
     })
@@ -235,6 +240,8 @@ export const useChatStore = defineStore('chat', () => {
       finishGeneration(event.payload.messageId)
       appStore.setStatus('Generation failed')
     })
+
+    console.log('[ChatStore] Event listeners set up successfully')
   }
 
   return {

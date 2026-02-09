@@ -6,7 +6,7 @@ const chatStore = useChatStore()
 
 onMounted(async () => {
   await chatStore.loadSessions()
-  chatStore.setupListeners()
+  await chatStore.setupListeners()
 })
 </script>
 

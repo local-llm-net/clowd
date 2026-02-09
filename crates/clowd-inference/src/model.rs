@@ -289,6 +289,17 @@ impl InferenceEngine {
                 }
             };
 
+            // Debug: log token IDs
+            tracing::info!("Tokenized prompt ({} tokens): {:?}", tokens.len(), &tokens[..tokens.len().min(20)]);
+
+            // Validate tokens before decode
+            let vocab_size = model_arc.n_vocab() as i32;
+            for (i, &token) in tokens.iter().enumerate() {
+                if token < 0 || token >= vocab_size {
+                    tracing::error!("Invalid token at position {}: {} (vocab_size: {})", i, token, vocab_size);
+                }
+            }
+
             // Decode prompt
             if let Err(e) = context.decode(&tokens) {
                 let _ = tx.blocking_send(ChatToken {
