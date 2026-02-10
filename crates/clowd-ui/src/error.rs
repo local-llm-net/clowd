@@ -36,6 +36,22 @@ impl CommandError {
     pub fn invalid_input(message: impl Into<String>) -> Self {
         Self::new(message, "INVALID_INPUT")
     }
+
+    pub fn not_implemented(message: impl Into<String>) -> Self {
+        Self::new(message, "NOT_IMPLEMENTED")
+    }
+
+    pub fn model_error(message: impl Into<String>) -> Self {
+        Self::new(message, "MODEL_ERROR")
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(message, "INTERNAL_ERROR")
+    }
+
+    pub fn api_server(message: impl Into<String>) -> Self {
+        Self::new(message, "API_SERVER_ERROR")
+    }
 }
 
 impl std::fmt::Display for CommandError {

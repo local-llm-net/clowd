@@ -1,5 +1,6 @@
 export { useAppStore } from './app'
 export { useChatStore } from './chat'
+export { useCodingStore } from './coding'
 export { useDocumentsStore } from './documents'
 export { useModelsStore } from './models'
 export { useSettingsStore } from './settings'

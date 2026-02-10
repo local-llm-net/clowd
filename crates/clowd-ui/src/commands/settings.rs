@@ -1,5 +1,7 @@
 //! Settings management commands
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -140,7 +142,7 @@ impl Default for SettingsData {
 
 /// Get current settings
 #[tauri::command]
-pub async fn get_settings(state: State<'_, AppState>) -> CommandResult<SettingsData> {
+pub async fn get_settings(state: State<'_, Arc<AppState>>) -> CommandResult<SettingsData> {
     // For now, return defaults with actual paths
     let mut settings = SettingsData::default();
     settings.storage.data_directory = state.data_dir.to_string_lossy().to_string();
@@ -151,7 +153,7 @@ pub async fn get_settings(state: State<'_, AppState>) -> CommandResult<SettingsD
 /// Save settings
 #[tauri::command]
 pub async fn save_settings(
-    _state: State<'_, AppState>,
+    _state: State<'_, Arc<AppState>>,
     settings: SettingsData,
 ) -> CommandResult<()> {
     // TODO: Persist settings to storage
@@ -161,7 +163,7 @@ pub async fn save_settings(
 
 /// Reset settings to defaults
 #[tauri::command]
-pub async fn reset_settings(state: State<'_, AppState>) -> CommandResult<SettingsData> {
+pub async fn reset_settings(state: State<'_, Arc<AppState>>) -> CommandResult<SettingsData> {
     let mut settings = SettingsData::default();
     settings.storage.data_directory = state.data_dir.to_string_lossy().to_string();
     settings.storage.models_directory = state.models_dir.to_string_lossy().to_string();

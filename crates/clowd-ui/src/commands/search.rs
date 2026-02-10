@@ -1,5 +1,7 @@
 //! Search commands
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use tauri::State;
 
@@ -32,7 +34,7 @@ pub struct RagContextItem {
 /// Search documents using hybrid search
 #[tauri::command]
 pub async fn search_documents(
-    state: State<'_, AppState>,
+    state: State<'_, Arc<AppState>>,
     query: String,
     limit: usize,
 ) -> CommandResult<Vec<SearchResult>> {
@@ -106,7 +108,7 @@ pub async fn search_documents(
 /// Retrieve context for RAG
 #[tauri::command]
 pub async fn retrieve_context(
-    state: State<'_, AppState>,
+    state: State<'_, Arc<AppState>>,
     query: String,
     top_k: usize,
 ) -> CommandResult<Vec<RagContextItem>> {

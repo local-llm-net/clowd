@@ -49,9 +49,17 @@ tracing-subscriber.workspace = true
 # System
 sysinfo.workspace = true
 
+# Web server (for API server)
+axum.workspace = true
+tower-http.workspace = true
+futures = "0.3"
+
 # Utilities
 dirs = "5"
 walkdir = "2"
 mimalloc = "0.1"
 uuid.workspace = true
 rusqlite.workspace = true
+
+# Model pulling
+mullama.workspace = true

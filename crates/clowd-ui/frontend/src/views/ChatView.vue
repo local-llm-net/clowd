@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { open } from '@tauri-apps/plugin-dialog'
 import { useChatStore } from '@/stores/chat'
+import type { Attachment } from '@/types'
 
 const chatStore = useChatStore()
 
@@ -8,6 +10,52 @@ onMounted(async () => {
   await chatStore.loadSessions()
   await chatStore.setupListeners()
 })
+
+async function openFilePicker() {
+  try {
+    const selected = await open({
+      multiple: true,
+      filters: [
+        {
+          name: 'Documents & Images',
+          extensions: ['pdf', 'txt', 'md', 'png', 'jpg', 'jpeg', 'gif', 'webp']
+        }
+      ]
+    })
+
+    if (selected) {
+      const files = Array.isArray(selected) ? selected : [selected]
+      for (const filePath of files) {
+        const name = filePath.split('/').pop() || filePath.split('\\').pop() || 'file'
+        const ext = name.split('.').pop()?.toLowerCase() || ''
+        const attachment: Attachment = {
+          path: filePath,
+          name,
+          size: 'N/A',
+          format: ext
+        }
+        chatStore.addAttachment(attachment)
+      }
+    }
+  } catch (error) {
+    console.error('Failed to open file picker:', error)
+  }
+}
+
+function formatAttachmentName(name: string): string {
+  if (name.length > 20) {
+    return name.substring(0, 17) + '...'
+  }
+  return name
+}
+
+function getAttachmentIcon(format: string): string {
+  const imageFormats = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']
+  if (imageFormats.includes(format.toLowerCase())) {
+    return 'M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z'
+  }
+  return 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'
+}
 </script>
 
 <template>
@@ -78,6 +126,28 @@ onMounted(async () => {
 
       <!-- Input Area -->
       <div class="p-4 border-t border-border">
+        <!-- Attachment Preview -->
+        <div v-if="chatStore.pendingAttachments.length > 0" class="flex flex-wrap gap-2 mb-3">
+          <div
+            v-for="att in chatStore.pendingAttachments"
+            :key="att.path"
+            class="flex items-center gap-2 px-2 py-1 bg-bg-tertiary rounded-lg text-sm"
+          >
+            <svg class="w-4 h-4 text-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="getAttachmentIcon(att.format)" />
+            </svg>
+            <span class="text-text-primary">{{ formatAttachmentName(att.name) }}</span>
+            <button
+              class="text-text-secondary hover:text-error transition-colors"
+              @click="chatStore.removeAttachment(att.path)"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
         <div class="flex items-center gap-2 mb-2">
           <button
             class="px-2 py-1 text-xs rounded"
@@ -92,6 +162,17 @@ onMounted(async () => {
         </div>
 
         <div class="flex gap-2">
+          <!-- Attachment Button -->
+          <button
+            class="btn-icon text-text-secondary hover:text-accent"
+            :disabled="!chatStore.hasActiveSession || chatStore.isGenerating"
+            @click="openFilePicker"
+            title="Attach files"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+            </svg>
+          </button>
           <input
             v-model="chatStore.inputText"
             type="text"

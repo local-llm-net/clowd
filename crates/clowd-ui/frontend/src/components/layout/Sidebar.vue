@@ -8,6 +8,7 @@ const route = useRoute()
 
 const navItems = [
   { name: 'chat', label: 'Chat', icon: 'chat' },
+  { name: 'coding', label: 'Coding', icon: 'code' },
   { name: 'documents', label: 'Documents', icon: 'file' },
   { name: 'models', label: 'Models', icon: 'cube' },
   { name: 'settings', label: 'Settings', icon: 'settings' },

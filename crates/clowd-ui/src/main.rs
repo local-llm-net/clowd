@@ -6,13 +6,16 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod api;
 mod commands;
 mod error;
 mod events;
+mod models;
 mod state;
 mod utils;
 
 use std::sync::Arc;
+use tauri::Manager;
 use tokio::sync::RwLock;
 use tracing::info;
 
@@ -99,8 +102,8 @@ fn main() {
     let embedding_engine = Arc::new(RwLock::new(EmbeddingEngine::new(embedding_dims)));
     info!("Embedding engine initialized (model not yet loaded)");
 
-    // Create app state
-    let app_state = AppState::new(
+    // Create app state (wrapped in Arc for API server sharing)
+    let app_state = Arc::new(AppState::new(
         storage,
         engine,
         embedding_engine,
@@ -109,13 +112,46 @@ fn main() {
         scripting,
         models_dir,
         data_dir,
-    );
+    ));
 
     info!("Starting Tauri application...");
+
+    // Log model manager budget info
+    {
+        let manager = runtime.block_on(async { app_state.model_manager.read().await });
+        let budget_gb = manager.budget() as f64 / (1024.0 * 1024.0 * 1024.0);
+        info!("Model manager RAM budget: {:.2} GB", budget_gb);
+    }
+
+    // Log default model config
+    {
+        let config = runtime.block_on(async { app_state.get_default_config().await });
+        info!(
+            "Default models: chat={}, embed={}, auto_load={}",
+            config.chat_model, config.embed_model, config.auto_load
+        );
+    }
 
     // Run Tauri application
     tauri::Builder::default()
         .manage(app_state)
+        .setup(|app| {
+            // Auto-load default models in a background task
+            let state = app.state::<Arc<AppState>>();
+            let models_dir = state.models_dir.clone();
+
+            // Spawn async task for auto-loading
+            tauri::async_runtime::spawn(async move {
+                // Give the UI time to start
+                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+
+                // TODO: Check if default models are downloaded and load them
+                // This will be implemented when we add Ollama model pulling support
+                info!("Auto-load check: models directory at {}", models_dir.display());
+            });
+
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             // System commands
             commands::system::get_system_info,
@@ -132,6 +168,17 @@ fn main() {
             commands::models::download_model,
             commands::models::is_model_loaded,
             commands::models::is_embedding_model_loaded,
+            // Catalog commands
+            commands::models::get_model_catalog,
+            commands::models::get_models_by_type_cmd,
+            // Model manager commands
+            commands::models::get_model_manager_stats,
+            commands::models::get_loaded_models,
+            // Default config commands
+            commands::models::get_default_model_config,
+            commands::models::set_default_model_config,
+            // Ollama pull command
+            commands::models::pull_ollama_model,
             // Document commands
             commands::documents::list_documents,
             commands::documents::get_document_chunks,
@@ -147,7 +194,15 @@ fn main() {
             commands::chat::delete_session,
             commands::chat::rename_session,
             commands::chat::send_message,
+            commands::chat::send_message_with_attachments,
             commands::chat::stop_generation,
+            // API Server commands
+            commands::api_server::get_api_server_status,
+            commands::api_server::start_api_server,
+            commands::api_server::stop_api_server,
+            commands::api_server::get_api_server_config,
+            commands::api_server::update_api_server_config,
+            commands::api_server::get_connection_instructions,
         ])
         .run(tauri::generate_context!())
         .expect("Error running Tauri application");

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { ChatSession, ChatMessage, Attachment, RagContextItem, TokenEvent } from '@/types'
+import type { ChatSession, ChatMessage, Attachment, ChatAttachment, RagContextItem, TokenEvent } from '@/types'
 import { useAppStore } from './app'
 
 export const useChatStore = defineStore('chat', () => {
@@ -18,7 +18,7 @@ export const useChatStore = defineStore('chat', () => {
   const totalTokens = ref(0)
   const ragEnabled = ref(false)
   const ragContext = ref<RagContextItem[]>([])
-  const pendingAttachment = ref<Attachment | null>(null)
+  const pendingAttachments = ref<Attachment[]>([])
   const streamingMessageId = ref<number | null>(null)
   const isLoading = ref(false)
 
@@ -109,19 +109,27 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     const content = inputText.value.trim()
+    const attachments = [...pendingAttachments.value]
     inputText.value = ''
+    pendingAttachments.value = []
+
+    // Build display content with attachment indicator
+    let displayContent = content
+    if (attachments.length > 0) {
+      const names = attachments.map(a => a.name).join(', ')
+      displayContent = `${content}\n\n[Attachments: ${names}]`
+    }
 
     // Add user message to UI immediately
     const userMessage: ChatMessage = {
       id: messages.value.length,
       role: 'user',
-      content,
+      content: displayContent,
       createdAt: new Date().toISOString(),
     }
     messages.value.push(userMessage)
 
     // Create assistant message placeholder BEFORE calling backend
-    // We'll use a temporary ID that will be updated when we get the real ID
     const tempAssistantId = -1
     const assistantMessage: ChatMessage = {
       id: tempAssistantId,
@@ -146,24 +154,49 @@ export const useChatStore = defineStore('chat', () => {
         })
       }
 
-      // Send message (will stream via events) - returns the assistant message ID
-      const assistantId = await invoke<number>('send_message', {
-        sessionId: currentSessionId.value,
-        content,
-        useRag: ragEnabled.value,
-        maxTokens: 2048,
-      })
+      let assistantId: number
+
+      if (attachments.length > 0) {
+        // Convert attachments to backend format
+        const chatAttachments: ChatAttachment[] = attachments.map(att => ({
+          filePath: att.path,
+          attachmentType: isImageFile(att.format) ? 'image' : 'document',
+          useVision: false, // OCR by default
+        }))
+
+        // Send with attachments
+        assistantId = await invoke<number>('send_message_with_attachments', {
+          sessionId: currentSessionId.value,
+          content,
+          attachments: chatAttachments,
+          useRag: ragEnabled.value,
+          maxTokens: 2048,
+        })
+      } else {
+        // Send without attachments
+        assistantId = await invoke<number>('send_message', {
+          sessionId: currentSessionId.value,
+          content,
+          useRag: ragEnabled.value,
+          maxTokens: 2048,
+        })
+      }
 
       // Update the assistant message with the real ID from backend
       assistantMessage.id = assistantId
       streamingMessageId.value = assistantId
     } catch (error) {
       console.error('Failed to send message:', error)
-      // Remove the placeholder message on error
       messages.value = messages.value.filter((m) => m.id !== tempAssistantId)
       isGenerating.value = false
       appStore.setStatus('Generation failed')
     }
+  }
+
+  // Helper to detect image files
+  function isImageFile(format: string): boolean {
+    const imageFormats = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tiff']
+    return imageFormats.includes(format.toLowerCase())
   }
 
   async function stopGeneration() {
@@ -210,8 +243,19 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function setAttachment(attachment: Attachment | null) {
-    pendingAttachment.value = attachment
+  function addAttachment(attachment: Attachment) {
+    // Avoid duplicates
+    if (!pendingAttachments.value.find(a => a.path === attachment.path)) {
+      pendingAttachments.value.push(attachment)
+    }
+  }
+
+  function removeAttachment(path: string) {
+    pendingAttachments.value = pendingAttachments.value.filter(a => a.path !== path)
+  }
+
+  function clearAttachments() {
+    pendingAttachments.value = []
   }
 
   function clearRagContext() {
@@ -255,7 +299,7 @@ export const useChatStore = defineStore('chat', () => {
     totalTokens,
     ragEnabled,
     ragContext,
-    pendingAttachment,
+    pendingAttachments,
     streamingMessageId,
     isLoading,
     // Computed
@@ -272,7 +316,9 @@ export const useChatStore = defineStore('chat', () => {
     appendToken,
     finishGeneration,
     toggleRag,
-    setAttachment,
+    addAttachment,
+    removeAttachment,
+    clearAttachments,
     clearRagContext,
     setupListeners,
   }

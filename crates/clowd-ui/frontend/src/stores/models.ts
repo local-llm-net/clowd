@@ -2,7 +2,15 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { ModelInfo, DownloadProgress } from '@/types'
+import type {
+  ModelInfo,
+  DownloadProgress,
+  CatalogModelInfo,
+  ModelManagerStats,
+  LoadedModelInfo,
+  DefaultModelConfig,
+  CompatibilityTier,
+} from '@/types'
 import { useAppStore } from './app'
 
 export const useModelsStore = defineStore('models', () => {
@@ -15,9 +23,45 @@ export const useModelsStore = defineStore('models', () => {
   const downloadingModels = ref<Map<string, DownloadProgress>>(new Map())
   const isLoading = ref(false)
 
+  // New state for model manager
+  const catalog = ref<CatalogModelInfo[]>([])
+  const managerStats = ref<ModelManagerStats | null>(null)
+  const loadedModels = ref<LoadedModelInfo[]>([])
+  const defaultConfig = ref<DefaultModelConfig | null>(null)
+  const pullingModels = ref<Set<string>>(new Set())
+
   // Computed
   const loadedModel = computed(() =>
     models.value.find((m) => m.id === loadedModelId.value)
+  )
+
+  // RAM budget computed properties
+  const ramBudgetGb = computed(() => {
+    if (!managerStats.value) return 0
+    return managerStats.value.budget / (1024 * 1024 * 1024)
+  })
+
+  const ramUsedGb = computed(() => {
+    if (!managerStats.value) return 0
+    return managerStats.value.used / (1024 * 1024 * 1024)
+  })
+
+  const ramUsagePercent = computed(() => {
+    if (!managerStats.value || managerStats.value.budget === 0) return 0
+    return (managerStats.value.used / managerStats.value.budget) * 100
+  })
+
+  // Catalog models by type
+  const chatModels = computed(() =>
+    catalog.value.filter((m) => m.modelType === 'chat')
+  )
+
+  const embeddingModels = computed(() =>
+    catalog.value.filter((m) => m.modelType === 'embedding')
+  )
+
+  const visionModels = computed(() =>
+    catalog.value.filter((m) => m.modelType === 'vision')
   )
 
   // Actions
@@ -124,6 +168,82 @@ export const useModelsStore = defineStore('models', () => {
     }
   }
 
+  // Load model catalog
+  async function loadCatalog() {
+    try {
+      catalog.value = await invoke<CatalogModelInfo[]>('get_model_catalog')
+    } catch (error) {
+      console.error('Failed to load catalog:', error)
+    }
+  }
+
+  // Load model manager stats
+  async function loadManagerStats() {
+    try {
+      managerStats.value = await invoke<ModelManagerStats>('get_model_manager_stats')
+      loadedModels.value = await invoke<LoadedModelInfo[]>('get_loaded_models')
+    } catch (error) {
+      console.error('Failed to load manager stats:', error)
+    }
+  }
+
+  // Load default config
+  async function loadDefaultConfig() {
+    try {
+      defaultConfig.value = await invoke<DefaultModelConfig>('get_default_model_config')
+    } catch (error) {
+      console.error('Failed to load default config:', error)
+    }
+  }
+
+  // Save default config
+  async function saveDefaultConfig(config: DefaultModelConfig) {
+    try {
+      await invoke('set_default_model_config', { config })
+      defaultConfig.value = config
+    } catch (error) {
+      console.error('Failed to save default config:', error)
+      throw error
+    }
+  }
+
+  // Pull model from Ollama registry
+  async function pullModel(ollamaName: string) {
+    if (pullingModels.value.has(ollamaName)) return
+
+    pullingModels.value.add(ollamaName)
+    appStore.setStatus(`Pulling ${ollamaName}...`)
+
+    try {
+      await invoke('pull_ollama_model', { ollamaName })
+      // Refresh models list after pull completes
+      await loadModels()
+      await loadManagerStats()
+      appStore.setStatus('Ready')
+    } catch (error) {
+      console.error('Failed to pull model:', error)
+      appStore.setStatus('Pull failed')
+      throw error
+    } finally {
+      pullingModels.value.delete(ollamaName)
+    }
+  }
+
+  // Get compatibility tier for a model
+  function getCompatibilityTier(estimatedRamMb: number): CompatibilityTier {
+    if (!managerStats.value) return 'runs_well'
+    const budgetMb = managerStats.value.budget / (1024 * 1024)
+    const percent = (estimatedRamMb / budgetMb) * 100
+    if (percent > 80) return 'wont_fit'
+    if (percent > 50) return 'may_be_slow'
+    return 'runs_well'
+  }
+
+  // Check if a model is currently being pulled
+  function isPulling(ollamaName: string): boolean {
+    return pullingModels.value.has(ollamaName)
+  }
+
   // Setup event listeners
   async function setupListeners() {
     await listen<DownloadProgress>('model:download', (event) => {
@@ -138,14 +258,32 @@ export const useModelsStore = defineStore('models', () => {
     loadingModelId,
     downloadingModels,
     isLoading,
+    catalog,
+    managerStats,
+    loadedModels,
+    defaultConfig,
+    pullingModels,
     // Computed
     loadedModel,
+    ramBudgetGb,
+    ramUsedGb,
+    ramUsagePercent,
+    chatModels,
+    embeddingModels,
+    visionModels,
     // Actions
     loadModels,
     loadModel,
     unloadModel,
     downloadModel,
     updateDownloadProgress,
+    loadCatalog,
+    loadManagerStats,
+    loadDefaultConfig,
+    saveDefaultConfig,
+    pullModel,
+    getCompatibilityTier,
+    isPulling,
     setupListeners,
   }
 })

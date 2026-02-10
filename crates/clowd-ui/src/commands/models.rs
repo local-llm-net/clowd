@@ -1,12 +1,22 @@
 //! Model management commands
 
-use serde::Serialize;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
 use tauri::{Emitter, State, Window};
 use walkdir::WalkDir;
 
 use crate::error::{CommandError, CommandResult};
 use crate::events::DownloadProgressEvent;
-use crate::state::AppState;
+use crate::state::{AppState, DefaultModelConfig};
+
+// Re-import from the models module (not commands::models)
+use crate::models::catalog::{
+    get_catalog, get_compatibility, get_default_chat_model,
+    get_default_embedding_model, get_default_vision_model, get_models_by_type,
+    CatalogModel, CompatibilityTier, ModelType, SizeTier,
+};
+use crate::models::manager::ModelManager;
 
 /// Model status
 #[derive(Clone, Serialize)]
@@ -34,7 +44,7 @@ pub struct ModelInfo {
 
 /// List all local models
 #[tauri::command]
-pub async fn list_local_models(state: State<'_, AppState>) -> CommandResult<Vec<ModelInfo>> {
+pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<ModelInfo>> {
     let mut models = Vec::new();
     let loaded_name = state.loaded_model_name.read().await.clone();
 
@@ -71,7 +81,7 @@ pub async fn list_local_models(state: State<'_, AppState>) -> CommandResult<Vec<
 /// Load a model
 #[tauri::command]
 pub async fn load_model(
-    state: State<'_, AppState>,
+    state: State<'_, Arc<AppState>>,
     model_path: String,
 ) -> CommandResult<()> {
     tracing::info!("Loading model: {}", model_path);
@@ -102,7 +112,7 @@ pub async fn load_model(
 
 /// Unload the current model
 #[tauri::command]
-pub async fn unload_model(state: State<'_, AppState>) -> CommandResult<()> {
+pub async fn unload_model(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
     tracing::info!("Unloading model");
 
     // Note: mullama/InferenceEngine may not have an explicit unload method
@@ -115,7 +125,7 @@ pub async fn unload_model(state: State<'_, AppState>) -> CommandResult<()> {
 
 /// Get the name of the currently loaded model
 #[tauri::command]
-pub async fn get_loaded_model(state: State<'_, AppState>) -> CommandResult<Option<String>> {
+pub async fn get_loaded_model(state: State<'_, Arc<AppState>>) -> CommandResult<Option<String>> {
     Ok(state.loaded_model_name.read().await.clone())
 }
 
@@ -123,7 +133,7 @@ pub async fn get_loaded_model(state: State<'_, AppState>) -> CommandResult<Optio
 #[tauri::command]
 pub async fn download_model(
     window: Window,
-    state: State<'_, AppState>,
+    state: State<'_, Arc<AppState>>,
     model_id: String,
     quantization: String,
 ) -> CommandResult<String> {
@@ -169,13 +179,13 @@ pub async fn download_model(
 
 /// Check if a model is loaded
 #[tauri::command]
-pub async fn is_model_loaded(state: State<'_, AppState>) -> CommandResult<bool> {
+pub async fn is_model_loaded(state: State<'_, Arc<AppState>>) -> CommandResult<bool> {
     Ok(*state.model_loaded.read().await)
 }
 
 /// Check if embedding model is loaded
 #[tauri::command]
-pub async fn is_embedding_model_loaded(state: State<'_, AppState>) -> CommandResult<bool> {
+pub async fn is_embedding_model_loaded(state: State<'_, Arc<AppState>>) -> CommandResult<bool> {
     Ok(*state.embedding_loaded.read().await)
 }
 
@@ -194,4 +204,282 @@ fn format_file_size(bytes: u64) -> String {
     } else {
         format!("{} B", bytes)
     }
+}
+
+// ===================== CATALOG COMMANDS =====================
+
+/// Catalog model info for frontend
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogModelInfo {
+    pub ollama_name: String,
+    pub display_name: String,
+    pub description: String,
+    pub params: String,
+    pub model_type: String,
+    pub size_tier: String,
+    pub is_default: bool,
+    pub tags: Vec<String>,
+    pub compatibility: String,
+    pub estimated_ram_mb: u64,
+}
+
+impl From<&CatalogModel> for CatalogModelInfo {
+    fn from(model: &CatalogModel) -> Self {
+        Self {
+            ollama_name: model.ollama_name.clone(),
+            display_name: model.display_name.clone(),
+            description: model.description.clone(),
+            params: model.params.clone(),
+            model_type: format!("{:?}", model.model_type).to_lowercase(),
+            size_tier: format!("{:?}", model.size_tier).to_lowercase(),
+            is_default: model.is_default,
+            tags: model.tags.clone(),
+            compatibility: "unknown".to_string(), // Will be set with budget
+            estimated_ram_mb: model.size_tier.estimated_ram() / (1024 * 1024),
+        }
+    }
+}
+
+/// Get the curated model catalog
+#[tauri::command]
+pub async fn get_model_catalog(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<CatalogModelInfo>> {
+    let catalog = get_catalog();
+    let manager = state.model_manager.read().await;
+    let budget = manager.budget();
+
+    let models: Vec<CatalogModelInfo> = catalog
+        .iter()
+        .map(|model| {
+            let compat = get_compatibility(model, budget);
+            let mut info = CatalogModelInfo::from(model);
+            info.compatibility = match compat {
+                CompatibilityTier::RunsWell => "runs_well".to_string(),
+                CompatibilityTier::MayBeSlow => "may_be_slow".to_string(),
+                CompatibilityTier::WontFit => "wont_fit".to_string(),
+            };
+            info
+        })
+        .collect();
+
+    Ok(models)
+}
+
+/// Get models by type (chat, embedding, vision)
+#[tauri::command]
+pub async fn get_models_by_type_cmd(
+    state: State<'_, Arc<AppState>>,
+    model_type: String,
+) -> CommandResult<Vec<CatalogModelInfo>> {
+    let mtype = match model_type.to_lowercase().as_str() {
+        "chat" => ModelType::Chat,
+        "embedding" => ModelType::Embedding,
+        "vision" => ModelType::Vision,
+        _ => return Err(CommandError::invalid_input("Invalid model type")),
+    };
+
+    let models = get_models_by_type(mtype);
+    let manager = state.model_manager.read().await;
+    let budget = manager.budget();
+
+    let infos: Vec<CatalogModelInfo> = models
+        .iter()
+        .map(|model| {
+            let compat = get_compatibility(model, budget);
+            let mut info = CatalogModelInfo::from(model);
+            info.compatibility = match compat {
+                CompatibilityTier::RunsWell => "runs_well".to_string(),
+                CompatibilityTier::MayBeSlow => "may_be_slow".to_string(),
+                CompatibilityTier::WontFit => "wont_fit".to_string(),
+            };
+            info
+        })
+        .collect();
+
+    Ok(infos)
+}
+
+// ===================== MODEL MANAGER COMMANDS =====================
+
+/// Manager stats for frontend
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagerStatsInfo {
+    pub ram_budget_mb: u64,
+    pub ram_used_mb: u64,
+    pub ram_available_mb: u64,
+    pub ram_budget_percent: f32,
+    pub loaded_count: usize,
+    pub chat_loaded: bool,
+    pub embedding_loaded: bool,
+    pub vision_loaded: bool,
+}
+
+/// Get model manager statistics
+#[tauri::command]
+pub async fn get_model_manager_stats(state: State<'_, Arc<AppState>>) -> CommandResult<ManagerStatsInfo> {
+    let manager = state.model_manager.read().await;
+    let stats = manager.get_stats();
+
+    Ok(ManagerStatsInfo {
+        ram_budget_mb: stats.ram_budget / (1024 * 1024),
+        ram_used_mb: stats.ram_used / (1024 * 1024),
+        ram_available_mb: stats.ram_available / (1024 * 1024),
+        ram_budget_percent: if stats.ram_budget > 0 {
+            (stats.ram_used as f32 / stats.ram_budget as f32) * 100.0
+        } else {
+            0.0
+        },
+        loaded_count: stats.loaded_count,
+        chat_loaded: stats.chat_loaded,
+        embedding_loaded: stats.embedding_loaded,
+        vision_loaded: stats.vision_loaded,
+    })
+}
+
+/// Loaded model info for frontend
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadedModelInfo {
+    pub name: String,
+    pub path: String,
+    pub model_type: String,
+    pub ram_usage_mb: u64,
+    pub loaded_at: u64,
+}
+
+/// Get all currently loaded models
+#[tauri::command]
+pub async fn get_loaded_models(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<LoadedModelInfo>> {
+    let manager = state.model_manager.read().await;
+
+    let models: Vec<LoadedModelInfo> = manager
+        .get_all_loaded()
+        .iter()
+        .map(|m| LoadedModelInfo {
+            name: m.name.clone(),
+            path: m.path.to_string_lossy().to_string(),
+            model_type: format!("{:?}", m.model_type).to_lowercase(),
+            ram_usage_mb: m.ram_usage / (1024 * 1024),
+            loaded_at: m.loaded_at,
+        })
+        .collect();
+
+    Ok(models)
+}
+
+// ===================== DEFAULT MODEL CONFIG COMMANDS =====================
+
+/// Get the default model configuration
+#[tauri::command]
+pub async fn get_default_model_config(
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<DefaultModelConfig> {
+    Ok(state.get_default_config().await)
+}
+
+/// Update the default model configuration
+#[tauri::command]
+pub async fn set_default_model_config(
+    state: State<'_, Arc<AppState>>,
+    config: DefaultModelConfig,
+) -> CommandResult<()> {
+    state.set_default_config(config).await;
+    Ok(())
+}
+
+// ===================== OLLAMA PULL COMMAND =====================
+
+/// Pull progress event for frontend
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullProgressEvent {
+    pub ollama_name: String,
+    pub status: String,
+    pub message: String,
+    pub is_complete: bool,
+    pub is_error: bool,
+}
+
+/// Pull a model from Ollama registry
+#[tauri::command]
+pub async fn pull_ollama_model(
+    window: Window,
+    _state: State<'_, Arc<AppState>>,
+    ollama_name: String,
+) -> CommandResult<String> {
+    use mullama::daemon::OllamaClient;
+
+    tracing::info!("Pulling Ollama model: {}", ollama_name);
+
+    // Emit starting event
+    let _ = window.emit(
+        "model:pull",
+        PullProgressEvent {
+            ollama_name: ollama_name.clone(),
+            status: "starting".to_string(),
+            message: format!("Starting pull for {}", ollama_name),
+            is_complete: false,
+            is_error: false,
+        },
+    );
+
+    // Create Ollama client
+    let client = OllamaClient::new().map_err(|e| {
+        let _ = window.emit(
+            "model:pull",
+            PullProgressEvent {
+                ollama_name: ollama_name.clone(),
+                status: "error".to_string(),
+                message: format!("Failed to create Ollama client: {}", e),
+                is_complete: true,
+                is_error: true,
+            },
+        );
+        CommandError::inference(format!("Failed to create Ollama client: {}", e))
+    })?;
+
+    // Emit downloading event
+    let _ = window.emit(
+        "model:pull",
+        PullProgressEvent {
+            ollama_name: ollama_name.clone(),
+            status: "downloading".to_string(),
+            message: format!("Downloading {}...", ollama_name),
+            is_complete: false,
+            is_error: false,
+        },
+    );
+
+    // Pull the model (show_progress = false since we're in GUI)
+    let model = client.pull(&ollama_name, false).await.map_err(|e| {
+        let _ = window.emit(
+            "model:pull",
+            PullProgressEvent {
+                ollama_name: ollama_name.clone(),
+                status: "error".to_string(),
+                message: format!("Failed to pull model: {}", e),
+                is_complete: true,
+                is_error: true,
+            },
+        );
+        CommandError::inference(format!("Failed to pull model: {}", e))
+    })?;
+
+    let gguf_path = model.gguf_path.to_string_lossy().to_string();
+
+    // Emit completion event
+    let _ = window.emit(
+        "model:pull",
+        PullProgressEvent {
+            ollama_name: ollama_name.clone(),
+            status: "complete".to_string(),
+            message: format!("Successfully pulled {}", ollama_name),
+            is_complete: true,
+            is_error: false,
+        },
+    );
+
+    tracing::info!("Model pulled successfully: {} -> {}", ollama_name, gguf_path);
+    Ok(gguf_path)
 }

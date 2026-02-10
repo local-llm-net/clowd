@@ -1,5 +1,7 @@
 //! Document management commands
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use tauri::{Emitter, State, Window};
 use uuid::Uuid;
@@ -38,7 +40,7 @@ pub struct ChunkInfo {
 
 /// List all documents
 #[tauri::command]
-pub async fn list_documents(state: State<'_, AppState>) -> CommandResult<Vec<DocumentInfo>> {
+pub async fn list_documents(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<DocumentInfo>> {
     let documents = state.storage.list_documents(&DocFilter::default())
         .map_err(|e| CommandError::storage(e.to_string()))?;
 
@@ -90,7 +92,7 @@ pub async fn list_documents(state: State<'_, AppState>) -> CommandResult<Vec<Doc
 /// Get chunks for a document
 #[tauri::command]
 pub async fn get_document_chunks(
-    state: State<'_, AppState>,
+    state: State<'_, Arc<AppState>>,
     doc_id: String,
 ) -> CommandResult<Vec<ChunkInfo>> {
     let uuid = Uuid::parse_str(&doc_id)
@@ -110,7 +112,7 @@ pub async fn get_document_chunks(
 /// Delete a document
 #[tauri::command]
 pub async fn delete_document(
-    state: State<'_, AppState>,
+    state: State<'_, Arc<AppState>>,
     doc_id: String,
 ) -> CommandResult<()> {
     let uuid = Uuid::parse_str(&doc_id)
@@ -139,7 +141,7 @@ pub async fn delete_document(
 #[tauri::command]
 pub async fn process_document(
     window: Window,
-    state: State<'_, AppState>,
+    state: State<'_, Arc<AppState>>,
     file_path: String,
 ) -> CommandResult<String> {
     use clowd_core::DocumentStatus;

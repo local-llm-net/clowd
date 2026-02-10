@@ -20,6 +20,15 @@ export interface Attachment {
   format: string
 }
 
+// Chat attachment for sending to backend
+export type AttachmentType = 'document' | 'image'
+
+export interface ChatAttachment {
+  filePath: string
+  attachmentType: AttachmentType
+  useVision: boolean
+}
+
 export interface RagContextItem {
   documentTitle: string
   chunkText: string
