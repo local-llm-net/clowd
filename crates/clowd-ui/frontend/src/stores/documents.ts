@@ -4,6 +4,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { DocumentInfo, ChunkInfo, SearchResult, ProcessingProgress } from '@/types'
 import { useAppStore } from './app'
+import { useToastStore } from './toast'
+import { notify } from '@/services/notifications'
 
 export const useDocumentsStore = defineStore('documents', () => {
   const appStore = useAppStore()
@@ -35,6 +37,7 @@ export const useDocumentsStore = defineStore('documents', () => {
   }
 
   async function addDocument(filePath: string) {
+    const toastStore = useToastStore()
     isProcessing.value = true
     processingProgress.value = {
       docId: '',
@@ -49,10 +52,14 @@ export const useDocumentsStore = defineStore('documents', () => {
       // Refresh document list
       await loadDocuments()
       appStore.setStatus('Ready')
+      const fileName = filePath.split('/').pop() || filePath.split('\\').pop() || 'Document'
+      toastStore.success(`${fileName} processed successfully`)
+      notify('Document Ready', `${fileName} is ready for search`)
       return docId
     } catch (error) {
       console.error('Failed to process document:', error)
       appStore.setStatus('Failed to process document')
+      toastStore.error('Failed to process document')
       throw error
     } finally {
       isProcessing.value = false
@@ -61,14 +68,19 @@ export const useDocumentsStore = defineStore('documents', () => {
   }
 
   async function deleteDocument(id: string) {
+    const toastStore = useToastStore()
     try {
+      const doc = documents.value.find(d => d.id === id)
       await invoke('delete_document', { docId: id })
       documents.value = documents.value.filter((d) => d.id !== id)
       if (selectedDocumentId.value === id) {
         backToList()
       }
+      toastStore.info(`${doc?.title || 'Document'} deleted`)
     } catch (error) {
       console.error('Failed to delete document:', error)
+      const toastStore = useToastStore()
+      toastStore.error('Failed to delete document')
       throw error
     }
   }

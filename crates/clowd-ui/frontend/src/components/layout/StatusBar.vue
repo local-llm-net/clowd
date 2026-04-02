@@ -26,7 +26,7 @@ const systemStore = useSystemStore()
         :class="appStore.embeddingModelLoaded ? 'status-dot-success' : 'status-dot-inactive'"
       ></span>
       <span class="text-text-secondary">
-        {{ appStore.embeddingModelLoaded ? 'Embeddings ready' : 'No embedding model' }}
+        {{ appStore.embeddingModelLoaded ? 'Search Ready' : 'Search not available' }}
       </span>
     </div>
 

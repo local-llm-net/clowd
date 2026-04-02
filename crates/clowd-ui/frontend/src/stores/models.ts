@@ -12,6 +12,8 @@ import type {
   CompatibilityTier,
 } from '@/types'
 import { useAppStore } from './app'
+import { useToastStore } from './toast'
+import { notify } from '@/services/notifications'
 
 export const useModelsStore = defineStore('models', () => {
   const appStore = useAppStore()
@@ -87,6 +89,7 @@ export const useModelsStore = defineStore('models', () => {
   }
 
   async function loadModel(modelId: string) {
+    const toastStore = useToastStore()
     const model = models.value.find((m) => m.id === modelId)
     if (!model) return
 
@@ -100,10 +103,12 @@ export const useModelsStore = defineStore('models', () => {
       model.status = 'loaded'
       appStore.setModelLoaded(true, model.name)
       appStore.setStatus('Ready')
+      toastStore.success(`${model.name} loaded successfully`)
     } catch (error) {
       console.error('Failed to load model:', error)
       model.status = 'ready'
       appStore.setStatus('Failed to load model')
+      toastStore.error(`Failed to load ${model.name}`)
       throw error
     } finally {
       loadingModelId.value = null
@@ -111,9 +116,11 @@ export const useModelsStore = defineStore('models', () => {
   }
 
   async function unloadModel() {
+    const toastStore = useToastStore()
     if (!loadedModelId.value) return
 
     const model = models.value.find((m) => m.id === loadedModelId.value)
+    const modelName = model?.name || 'Model'
     appStore.setStatus('Unloading model...')
 
     try {
@@ -124,9 +131,11 @@ export const useModelsStore = defineStore('models', () => {
       loadedModelId.value = null
       appStore.setModelLoaded(false)
       appStore.setStatus('Ready')
+      toastStore.info(`${modelName} unloaded`)
     } catch (error) {
       console.error('Failed to unload model:', error)
       appStore.setStatus('Failed to unload model')
+      toastStore.error('Failed to unload model')
       throw error
     }
   }
@@ -209,6 +218,7 @@ export const useModelsStore = defineStore('models', () => {
 
   // Pull model from Ollama registry
   async function pullModel(ollamaName: string) {
+    const toastStore = useToastStore()
     if (pullingModels.value.has(ollamaName)) return
 
     pullingModels.value.add(ollamaName)
@@ -220,9 +230,12 @@ export const useModelsStore = defineStore('models', () => {
       await loadModels()
       await loadManagerStats()
       appStore.setStatus('Ready')
+      toastStore.success(`${ollamaName} downloaded successfully`)
+      notify('Model Ready', `${ollamaName} has finished downloading`)
     } catch (error) {
       console.error('Failed to pull model:', error)
       appStore.setStatus('Pull failed')
+      toastStore.error(`Failed to download ${ollamaName}`)
       throw error
     } finally {
       pullingModels.value.delete(ollamaName)

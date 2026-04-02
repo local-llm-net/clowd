@@ -6,6 +6,10 @@
   "windows": ["*"],
   "permissions": [
     "core:default",
-    "core:event:default"
+    "core:event:default",
+    "notification:default",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-notify"
   ]
 }

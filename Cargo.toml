@@ -52,8 +52,9 @@ mullama = { path = "../mullama", features = ["async", "tokio-runtime", "daemon"]
 tantivy = "0.22"
 
 # UI - Tauri
-tauri = { version = "2", features = ["devtools"] }
+tauri = { version = "2", features = ["devtools", "tray-icon"] }
 tauri-build = { version = "2", features = [] }
+tauri-plugin-notification = "2"
 async-stream = "0.3"
 tokio-stream = "0.1"
 

@@ -65,7 +65,7 @@ function getAttachmentIcon(format: string): string {
       <div class="p-3 border-b border-border flex items-center justify-between">
         <span class="text-sm font-medium">History</span>
         <button
-          class="btn-icon text-accent"
+          class="btn-icon text-accent btn-press"
           @click="chatStore.createSession"
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -75,16 +75,18 @@ function getAttachmentIcon(format: string): string {
       </div>
 
       <div class="flex-1 overflow-y-auto p-2 space-y-1">
-        <button
-          v-for="session in chatStore.sessions"
-          :key="session.id"
-          class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors"
-          :class="session.isActive ? 'bg-bg-tertiary text-text-primary' : 'text-text-secondary hover:bg-bg-tertiary/50'"
-          @click="chatStore.selectSession(session.id)"
-        >
-          <div class="truncate">{{ session.title }}</div>
-          <div class="text-xxs text-text-secondary/60 mt-0.5">{{ session.updatedAt }}</div>
-        </button>
+        <TransitionGroup name="list">
+          <button
+            v-for="session in chatStore.sessions"
+            :key="session.id"
+            class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors"
+            :class="session.isActive ? 'bg-bg-tertiary text-text-primary' : 'text-text-secondary hover:bg-bg-tertiary/50'"
+            @click="chatStore.selectSession(session.id)"
+          >
+            <div class="truncate">{{ session.title }}</div>
+            <div class="text-xxs text-text-secondary/60 mt-0.5">{{ session.updatedAt }}</div>
+          </button>
+        </TransitionGroup>
 
         <div v-if="chatStore.sessions.length === 0" class="text-center text-text-secondary/50 text-sm py-8">
           No conversations yet
@@ -97,30 +99,38 @@ function getAttachmentIcon(format: string): string {
       <!-- Messages -->
       <div class="flex-1 overflow-y-auto p-4 space-y-4">
         <template v-if="chatStore.hasActiveSession">
-          <div
-            v-for="message in chatStore.messages"
-            :key="message.id"
-            class="max-w-[80%]"
-            :class="message.role === 'user' ? 'ml-auto' : ''"
-          >
+          <TransitionGroup name="message">
             <div
-              class="rounded-lg p-3 selectable"
-              :class="message.role === 'user' ? 'bg-accent text-white' : 'bg-bg-secondary'"
+              v-for="message in chatStore.messages"
+              :key="message.id"
+              class="max-w-[80%]"
+              :class="message.role === 'user' ? 'ml-auto' : ''"
             >
-              <div class="whitespace-pre-wrap">{{ message.content }}</div>
-              <div v-if="message.isStreaming" class="mt-2 flex items-center gap-2">
-                <div class="w-2 h-2 bg-accent rounded-full animate-pulse"></div>
-                <span class="text-xs text-text-secondary">Generating...</span>
+              <div
+                class="rounded-lg p-3 selectable"
+                :class="message.role === 'user' ? 'bg-accent text-white' : 'bg-bg-secondary'"
+              >
+                <div class="whitespace-pre-wrap">{{ message.content }}</div>
+                <div v-if="message.isStreaming" class="mt-2 flex items-center gap-2">
+                  <div class="w-2 h-2 bg-accent rounded-full animate-pulse"></div>
+                  <span class="text-xs text-text-secondary">Generating...</span>
+                </div>
               </div>
             </div>
-          </div>
+          </TransitionGroup>
         </template>
 
-        <div v-else class="flex flex-col items-center justify-center h-full text-text-secondary">
-          <svg class="w-16 h-16 mb-4 text-text-secondary/30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-          </svg>
-          <p>Select a conversation or start a new one</p>
+        <div v-else class="flex flex-col items-center justify-center h-full text-text-secondary animate-fadeIn">
+          <div class="w-16 h-16 mb-4 rounded-2xl bg-accent/10 flex items-center justify-center">
+            <svg class="w-8 h-8 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
+          </div>
+          <h2 class="text-lg font-semibold text-text-primary mb-1">Start a Conversation</h2>
+          <p class="text-sm mb-4">Ask questions, get help, or just chat with your AI assistant</p>
+          <button class="btn-primary btn-press text-sm" @click="chatStore.createSession">
+            New Conversation
+          </button>
         </div>
       </div>
 
@@ -150,21 +160,22 @@ function getAttachmentIcon(format: string): string {
 
         <div class="flex items-center gap-2 mb-2">
           <button
-            class="px-2 py-1 text-xs rounded"
+            class="px-2 py-1 text-xs rounded btn-press"
             :class="chatStore.ragEnabled ? 'bg-accent text-white' : 'bg-bg-tertiary text-text-secondary'"
             @click="chatStore.toggleRag"
           >
-            RAG {{ chatStore.ragEnabled ? 'ON' : 'OFF' }}
+            Smart Search {{ chatStore.ragEnabled ? 'ON' : 'OFF' }}
           </button>
-          <span v-if="chatStore.isGenerating" class="text-xs text-text-secondary">
-            {{ chatStore.totalTokens }} tokens
+          <span v-if="chatStore.isGenerating" class="text-xs text-text-secondary flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 bg-accent rounded-full animate-pulse"></span>
+            Generating...
           </span>
         </div>
 
         <div class="flex gap-2">
           <!-- Attachment Button -->
           <button
-            class="btn-icon text-text-secondary hover:text-accent"
+            class="btn-icon text-text-secondary hover:text-accent btn-press"
             :disabled="!chatStore.hasActiveSession || chatStore.isGenerating"
             @click="openFilePicker"
             title="Attach files"
@@ -183,14 +194,14 @@ function getAttachmentIcon(format: string): string {
           />
           <button
             v-if="chatStore.isGenerating"
-            class="btn-secondary"
+            class="btn-secondary btn-press"
             @click="chatStore.stopGeneration"
           >
             Stop
           </button>
           <button
             v-else
-            class="btn-primary"
+            class="btn-primary btn-press"
             :disabled="!chatStore.hasActiveSession || !chatStore.inputText.trim()"
             @click="chatStore.sendMessage"
           >

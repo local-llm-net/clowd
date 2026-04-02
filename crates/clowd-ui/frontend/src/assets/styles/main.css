@@ -80,7 +80,7 @@
   .nav-item {
     @apply flex items-center gap-3 px-3 py-2.5 rounded-lg
            text-text-secondary cursor-pointer
-           hover:bg-bg-tertiary hover:text-text-primary transition-colors duration-150;
+           hover:bg-bg-tertiary hover:text-text-primary transition-all duration-150;
   }
 
   .nav-item-active {
@@ -124,4 +124,168 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+}
+
+/* ========================================
+   Vue Transition Classes
+   ======================================== */
+
+/* Page transitions (route changes) */
+.page-enter-active,
+.page-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.page-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+/* Fade transitions */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* Slide-fade transitions (tab content switching) */
+.slide-fade-enter-active,
+.slide-fade-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.slide-fade-enter-from {
+  opacity: 0;
+  transform: translateX(12px);
+}
+
+.slide-fade-leave-to {
+  opacity: 0;
+  transform: translateX(-12px);
+}
+
+/* List transitions (staggered) */
+.list-enter-active,
+.list-leave-active {
+  transition: all 0.25s ease;
+}
+
+.list-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.list-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.list-move {
+  transition: transform 0.25s ease;
+}
+
+/* Message transitions (chat) */
+.message-enter-active {
+  transition: all 0.3s ease-out;
+}
+
+.message-leave-active {
+  transition: all 0.15s ease-in;
+}
+
+.message-enter-from {
+  opacity: 0;
+  transform: translateY(12px);
+}
+
+.message-leave-to {
+  opacity: 0;
+  transform: scale(0.95);
+}
+
+.message-move {
+  transition: transform 0.3s ease;
+}
+
+/* Pop transitions (toasts, modals) */
+.pop-enter-active {
+  transition: all 0.25s cubic-bezier(0.19, 1, 0.22, 1);
+}
+
+.pop-leave-active {
+  transition: all 0.15s ease-in;
+}
+
+.pop-enter-from {
+  opacity: 0;
+  transform: scale(0.9);
+}
+
+.pop-leave-to {
+  opacity: 0;
+  transform: scale(0.95);
+}
+
+/* ========================================
+   Micro-interaction Utility Classes
+   ======================================== */
+
+/* Card hover effect - subtle lift */
+.card-hover {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+/* Button press effect */
+.btn-press:active {
+  transform: scale(0.97);
+  transition: transform 0.1s ease;
+}
+
+/* Skeleton shimmer loader */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    theme('colors.bg-tertiary') 25%,
+    theme('colors.border') 50%,
+    theme('colors.bg-tertiary') 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 0.375rem;
+}
+
+/* Nav indicator - animated accent bar */
+.nav-indicator {
+  position: relative;
+}
+
+.nav-indicator::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%) scaleY(0);
+  width: 3px;
+  height: 60%;
+  border-radius: 0 3px 3px 0;
+  background: theme('colors.accent');
+  transition: transform 0.2s ease;
+}
+
+.nav-indicator-active::before {
+  transform: translateY(-50%) scaleY(1);
 }

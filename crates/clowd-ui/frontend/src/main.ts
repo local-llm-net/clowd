@@ -12,6 +12,14 @@ listen('chat:token', (event) => {
   console.log('[GLOBAL] Registered chat:token listener')
 })
 
+// Handle tray events
+listen('tray:new-conversation', async () => {
+  const { useChatStore } = await import('./stores/chat')
+  const chatStore = useChatStore()
+  router.push('/chat')
+  chatStore.createSession()
+})
+
 const app = createApp(App)
 
 app.use(createPinia())

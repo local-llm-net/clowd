@@ -4,6 +4,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { ChatSession, ChatMessage, Attachment, ChatAttachment, RagContextItem, TokenEvent } from '@/types'
 import { useAppStore } from './app'
+import { useToastStore } from './toast'
+import { notify } from '@/services/notifications'
 
 export const useChatStore = defineStore('chat', () => {
   const appStore = useAppStore()
@@ -190,6 +192,8 @@ export const useChatStore = defineStore('chat', () => {
       messages.value = messages.value.filter((m) => m.id !== tempAssistantId)
       isGenerating.value = false
       appStore.setStatus('Generation failed')
+      const toastStore = useToastStore()
+      toastStore.error('Failed to send message')
     }
   }
 
@@ -234,6 +238,11 @@ export const useChatStore = defineStore('chat', () => {
     isGenerating.value = false
     streamingMessageId.value = null
     appStore.setStatus('Ready')
+
+    // Notify if window is not focused
+    if (!document.hasFocus()) {
+      notify('Response Ready', 'Your AI response is ready')
+    }
   }
 
   function toggleRag() {
@@ -283,6 +292,8 @@ export const useChatStore = defineStore('chat', () => {
       console.error('Generation error:', event.payload.error)
       finishGeneration(event.payload.messageId)
       appStore.setStatus('Generation failed')
+      const toastStore = useToastStore()
+      toastStore.error('Generation failed: ' + event.payload.error)
     })
 
     console.log('[ChatStore] Event listeners set up successfully')

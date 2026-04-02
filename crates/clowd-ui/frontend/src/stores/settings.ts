@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import type { SettingsData, SettingsTab } from '@/types'
 import { defaultSettings } from '@/types/settings'
+import { useToastStore } from './toast'
 
 export const useSettingsStore = defineStore('settings', () => {
   // State
@@ -36,12 +37,15 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function saveSettings() {
+    const toastStore = useToastStore()
     isSaving.value = true
     try {
       await invoke('save_settings', { settings: data.value })
       originalData.value = JSON.parse(JSON.stringify(data.value))
+      toastStore.success('Settings saved')
     } catch (error) {
       console.error('Failed to save settings:', error)
+      toastStore.error('Failed to save settings')
       throw error
     } finally {
       isSaving.value = false

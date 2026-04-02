@@ -8,6 +8,8 @@ import type {
 } from '@/types'
 import { useAppStore } from './app'
 import { useModelsStore } from './models'
+import { useToastStore } from './toast'
+import { notify } from '@/services/notifications'
 
 export const useCodingStore = defineStore('coding', () => {
   const appStore = useAppStore()
@@ -56,6 +58,7 @@ export const useCodingStore = defineStore('coding', () => {
   }
 
   async function startApiServer() {
+    const toastStore = useToastStore()
     if (isStartingServer.value) return
 
     isStartingServer.value = true
@@ -65,9 +68,13 @@ export const useCodingStore = defineStore('coding', () => {
       apiServerStatus.value = await invoke<ApiServerStatus>('start_api_server')
       await loadConnectionInstructions()
       appStore.setStatus('API server running')
+      toastStore.success('API server started')
+      const port = apiServerStatus.value?.port || 3000
+      notify('API Server', `Server is running on port ${port}`)
     } catch (error) {
       console.error('Failed to start API server:', error)
       appStore.setStatus('Failed to start API server')
+      toastStore.error('Failed to start API server')
       throw error
     } finally {
       isStartingServer.value = false
@@ -75,6 +82,7 @@ export const useCodingStore = defineStore('coding', () => {
   }
 
   async function stopApiServer() {
+    const toastStore = useToastStore()
     if (isStoppingServer.value) return
 
     isStoppingServer.value = true
@@ -84,9 +92,11 @@ export const useCodingStore = defineStore('coding', () => {
       await invoke('stop_api_server')
       await loadApiServerStatus()
       appStore.setStatus('API server stopped')
+      toastStore.info('API server stopped')
     } catch (error) {
       console.error('Failed to stop API server:', error)
       appStore.setStatus('Failed to stop API server')
+      toastStore.error('Failed to stop API server')
       throw error
     } finally {
       isStoppingServer.value = false

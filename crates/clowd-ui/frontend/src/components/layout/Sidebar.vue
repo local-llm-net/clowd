@@ -43,6 +43,13 @@ function navigate(name: string) {
       />
     </nav>
 
+    <!-- Keyboard Hint -->
+    <div class="px-4 pb-1">
+      <span class="text-xxs text-text-secondary/40">
+        <kbd class="px-1 py-0.5 rounded bg-bg-tertiary text-text-secondary/60">Alt+K</kbd> for commands
+      </span>
+    </div>
+
     <!-- Status Bar -->
     <StatusBar />
   </aside>

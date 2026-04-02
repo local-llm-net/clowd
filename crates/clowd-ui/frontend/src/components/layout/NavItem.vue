@@ -20,8 +20,8 @@ const icons: Record<string, string> = {
 
 <template>
   <button
-    class="nav-item w-full"
-    :class="{ 'nav-item-active': active }"
+    class="nav-item nav-indicator w-full btn-press"
+    :class="{ 'nav-item-active nav-indicator-active': active }"
     @click="$emit('click')"
   >
     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
