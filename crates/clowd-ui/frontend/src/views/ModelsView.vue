@@ -2,12 +2,14 @@
 import { onMounted, ref } from 'vue'
 import { useModelsStore } from '@/stores/models'
 import { useSystemStore } from '@/stores/system'
-import type { CompatibilityTier } from '@/types'
 import Tooltip from '@/components/ui/Tooltip.vue'
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue'
+import { useCompatibilityTier } from '@/composables/useCompatibilityTier'
 
 const modelsStore = useModelsStore()
 const systemStore = useSystemStore()
+
+const { getTierColor, getTierLabel, getTierTooltip } = useCompatibilityTier()
 
 const activeTab = ref<'local' | 'catalog'>('local')
 
@@ -28,30 +30,6 @@ function getStatusColor(status: string) {
     case 'downloading': return 'text-info'
     case 'failed': return 'text-error'
     default: return 'text-text-secondary'
-  }
-}
-
-function getTierColor(tier: CompatibilityTier) {
-  switch (tier) {
-    case 'runs_well': return 'bg-success/20 text-success'
-    case 'may_be_slow': return 'bg-warning/20 text-warning'
-    case 'wont_fit': return 'bg-error/20 text-error'
-  }
-}
-
-function getTierLabel(tier: CompatibilityTier) {
-  switch (tier) {
-    case 'runs_well': return 'Runs Well'
-    case 'may_be_slow': return 'May Be Slow'
-    case 'wont_fit': return "Won't Fit"
-  }
-}
-
-function getTierTooltip(tier: CompatibilityTier) {
-  switch (tier) {
-    case 'runs_well': return 'This model fits comfortably in your available memory'
-    case 'may_be_slow': return 'This model may run slowly due to limited memory'
-    case 'wont_fit': return "This model is too large for your available memory"
   }
 }
 

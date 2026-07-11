@@ -3,8 +3,9 @@
 //! A desktop application for running local LLMs with RAG capabilities,
 //! built with Tauri, Vue.js, and TailwindCSS.
 
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+// Note: mullama declares its own #[global_allocator]; we defer to that so
+// the whole binary uses a single allocator. Don't reintroduce a local
+// mimalloc declaration unless mullama's is removed.
 
 mod api;
 mod commands;
@@ -26,6 +27,7 @@ use clowd_scripting::ScriptingEngine;
 use clowd_search::SearchIndex;
 use clowd_storage::{SqliteStorage, SqliteVecStorage, Storage, VectorStorage};
 
+use commands::settings::SettingsData;
 use state::AppState;
 
 /// Get the clowd home directory
@@ -104,6 +106,16 @@ fn main() {
     let embedding_engine = Arc::new(RwLock::new(EmbeddingEngine::new(embedding_dims)));
     info!("Embedding engine initialized (model not yet loaded)");
 
+    // Load persisted settings (or defaults if missing/corrupt)
+    let settings = SettingsData::load_or_default(&data_dir);
+    info!(
+        "Settings loaded (theme={}, api_enabled={})",
+        settings.appearance.theme, settings.api.api_enabled
+    );
+
+    // Snapshot tool config before settings move into AppState.
+    let tool_config = settings.tools.clone();
+
     // Create app state (wrapped in Arc for API server sharing)
     let app_state = Arc::new(AppState::new(
         storage,
@@ -114,7 +126,82 @@ fn main() {
         scripting,
         models_dir,
         data_dir,
+        settings,
     ));
+
+    // Populate the tool registry from settings. Built-ins first, then MCP
+    // servers are added by config; actual MCP child processes are spawned
+    // lazily in a background task below.
+    {
+        use std::sync::Arc as StdArc;
+        use clowd_tools::{
+            Calculator, CodeStructureTool, FetchUrlTool, FileTools, McpServerConfig, WebSearchTool,
+        };
+        let mut tools = runtime.block_on(async { app_state.tools.write().await });
+        // Tree-sitter code-structure tool: always available to coding models.
+        tools.register_builtin(StdArc::new(CodeStructureTool::new()));
+        if tool_config.enable_calculator {
+            tools.register_builtin(StdArc::new(Calculator::new()));
+        }
+        if tool_config.enable_web_search {
+            tools.register_builtin(StdArc::new(
+                WebSearchTool::new().with_brave_key(tool_config.brave_api_key.clone()),
+            ));
+            tools.register_builtin(StdArc::new(FetchUrlTool::new()));
+        }
+        if tool_config.enable_file_tools {
+            let workspace = app_state.data_dir.join("workspace");
+            let (reader, writer) = FileTools::pair(workspace);
+            tools.register_builtin(StdArc::new(reader));
+            tools.register_builtin(StdArc::new(writer));
+        }
+        for server in &tool_config.mcp_servers {
+            if !server.enabled {
+                continue;
+            }
+            tools.add_mcp_server(McpServerConfig {
+                name: server.name.clone(),
+                command: server.command.clone(),
+                args: server.args.clone(),
+                env: server.env.clone(),
+            });
+        }
+    }
+
+    // Spawn MCP connect_all in the background so app startup isn't blocked.
+    {
+        let tools = app_state.tools.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut guard = tools.write().await;
+            if let Err(e) = guard.connect_mcp().await {
+                tracing::warn!("MCP connect_all returned: {}", e);
+            }
+        });
+    }
+
+    // Load the default potion embedder in the background. It is a tiny
+    // (~30 MB) CPU-only Model2Vec model that downloads quickly on first run;
+    // vector search becomes available once it is ready.
+    {
+        let embedding_engine = app_state.embedding_engine.clone();
+        let embedding_loaded = app_state.embedding_loaded.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut engine = embedding_engine.write().await;
+            match engine.init(clowd_inference::DEFAULT_POTION_MODEL).await {
+                Ok(()) => {
+                    let dims = engine.dimension();
+                    drop(engine);
+                    *embedding_loaded.write().await = true;
+                    tracing::info!("Potion embedder ready ({} dims)", dims);
+                }
+                Err(e) => tracing::warn!(
+                    "Failed to load default embedder {}: {}",
+                    clowd_inference::DEFAULT_POTION_MODEL,
+                    e
+                ),
+            }
+        });
+    }
 
     info!("Starting Tauri application...");
 
@@ -265,6 +352,14 @@ fn main() {
             commands::api_server::get_api_server_config,
             commands::api_server::update_api_server_config,
             commands::api_server::get_connection_instructions,
+            // Tool / MCP commands
+            commands::tools::list_tools,
+            commands::tools::test_mcp_server,
+            commands::tools::reload_tools,
+            // Voice / transcription commands
+            commands::transcribe::transcribe_audio_blob,
+            commands::transcribe::transcribe_audio_file,
+            commands::transcribe::has_whisper_model,
         ])
         .run(tauri::generate_context!())
         .expect("Error running Tauri application");

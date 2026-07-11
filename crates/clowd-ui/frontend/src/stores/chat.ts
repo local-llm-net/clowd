@@ -1,11 +1,28 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
-import type { ChatSession, ChatMessage, Attachment, ChatAttachment, RagContextItem, TokenEvent } from '@/types'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type {
+  ChatSession,
+  ChatMessage,
+  Attachment,
+  ChatAttachment,
+  RagContextItem,
+  TokenEvent,
+  ToolInvocation,
+} from '@/types'
 import { useAppStore } from './app'
 import { useToastStore } from './toast'
 import { notify } from '@/services/notifications'
+
+// Module-level guard so listeners are only ever registered once, no matter how
+// many times a /chat view mounts. Also holds the teardown fns.
+let listenersReady = false
+let unlistenFns: UnlistenFn[] = []
+
+// Monotonically decreasing counter for optimistic (client-only) message ids.
+// Backend ids are non-negative, so negative ids never collide with them.
+let nextTempId = -1
 
 export const useChatStore = defineStore('chat', () => {
   const appStore = useAppStore()
@@ -23,6 +40,10 @@ export const useChatStore = defineStore('chat', () => {
   const pendingAttachments = ref<Attachment[]>([])
   const streamingMessageId = ref<number | null>(null)
   const isLoading = ref(false)
+
+  // Streaming-rate tracking
+  let generationStartMs = 0
+  let lastRateUpdateMs = 0
 
   // Computed
   const currentSession = computed(() =>
@@ -123,8 +144,9 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     // Add user message to UI immediately
+    const tempUserId = nextTempId--
     const userMessage: ChatMessage = {
-      id: messages.value.length,
+      id: tempUserId,
       role: 'user',
       content: displayContent,
       createdAt: new Date().toISOString(),
@@ -132,7 +154,7 @@ export const useChatStore = defineStore('chat', () => {
     messages.value.push(userMessage)
 
     // Create assistant message placeholder BEFORE calling backend
-    const tempAssistantId = -1
+    const tempAssistantId = nextTempId--
     const assistantMessage: ChatMessage = {
       id: tempAssistantId,
       role: 'assistant',
@@ -145,17 +167,13 @@ export const useChatStore = defineStore('chat', () => {
     isGenerating.value = true
     tokensPerSecond.value = 0
     totalTokens.value = 0
+    generationStartMs = performance.now()
+    lastRateUpdateMs = generationStartMs
     appStore.setStatus('Generating...')
 
     try {
-      // If RAG is enabled, retrieve context first
-      if (ragEnabled.value) {
-        ragContext.value = await invoke<RagContextItem[]>('retrieve_context', {
-          query: content,
-          topK: 5,
-        })
-      }
-
+      // Note: when useRag is true the backend performs retrieval itself before
+      // generating, so we don't run a separate client-side retrieve_context here.
       let assistantId: number
 
       if (attachments.length > 0) {
@@ -189,8 +207,15 @@ export const useChatStore = defineStore('chat', () => {
       streamingMessageId.value = assistantId
     } catch (error) {
       console.error('Failed to send message:', error)
-      messages.value = messages.value.filter((m) => m.id !== tempAssistantId)
+      // Roll back the optimistic user + assistant messages and restore the
+      // prompt so the user doesn't lose what they typed.
+      messages.value = messages.value.filter(
+        (m) => m.id !== tempAssistantId && m.id !== tempUserId
+      )
+      inputText.value = content
+      pendingAttachments.value = attachments
       isGenerating.value = false
+      streamingMessageId.value = null
       appStore.setStatus('Generation failed')
       const toastStore = useToastStore()
       toastStore.error('Failed to send message')
@@ -206,10 +231,12 @@ export const useChatStore = defineStore('chat', () => {
   async function stopGeneration() {
     try {
       await invoke('stop_generation')
-      isGenerating.value = false
-      appStore.setStatus('Ready')
     } catch (error) {
       console.error('Failed to stop generation:', error)
+    } finally {
+      // Finalize the streaming message so its blinking cursor clears and all
+      // streaming flags reset.
+      finishGeneration(streamingMessageId.value ?? -1)
     }
   }
 
@@ -223,6 +250,14 @@ export const useChatStore = defineStore('chat', () => {
     if (message) {
       message.content += token
       totalTokens.value++
+
+      // Update tok/s readout at most every 250ms to avoid render thrash.
+      const now = performance.now()
+      if (now - lastRateUpdateMs > 250) {
+        const elapsedSec = Math.max((now - generationStartMs) / 1000, 0.001)
+        tokensPerSecond.value = Math.round((totalTokens.value / elapsedSec) * 10) / 10
+        lastRateUpdateMs = now
+      }
     }
   }
 
@@ -235,6 +270,10 @@ export const useChatStore = defineStore('chat', () => {
     if (message) {
       message.isStreaming = false
     }
+    if (generationStartMs > 0) {
+      const elapsedSec = Math.max((performance.now() - generationStartMs) / 1000, 0.001)
+      tokensPerSecond.value = Math.round((totalTokens.value / elapsedSec) * 10) / 10
+    }
     isGenerating.value = false
     streamingMessageId.value = null
     appStore.setStatus('Ready')
@@ -243,6 +282,29 @@ export const useChatStore = defineStore('chat', () => {
     if (!document.hasFocus()) {
       notify('Response Ready', 'Your AI response is ready')
     }
+  }
+
+  async function regenerateLast() {
+    if (isGenerating.value) return
+    // Find last user message
+    let lastUser: ChatMessage | undefined
+    for (let i = messages.value.length - 1; i >= 0; i--) {
+      if (messages.value[i].role === 'user') {
+        lastUser = messages.value[i]
+        break
+      }
+    }
+    if (!lastUser) {
+      const toastStore = useToastStore()
+      toastStore.info('Nothing to regenerate yet')
+      return
+    }
+    // Drop the last user message AND everything after it; sendMessage() will
+    // re-push a fresh user message, so slicing before it avoids a duplicate.
+    const lastUserIdx = messages.value.lastIndexOf(lastUser)
+    messages.value = messages.value.slice(0, lastUserIdx)
+    inputText.value = lastUser.content
+    await sendMessage()
   }
 
   function toggleRag() {
@@ -271,32 +333,97 @@ export const useChatStore = defineStore('chat', () => {
     ragContext.value = []
   }
 
-  // Setup event listeners
+  // Setup event listeners. Idempotent: subsequent calls (e.g. re-visiting the
+  // /chat view) are no-ops so tokens are never duplicated and listeners never
+  // leak.
   async function setupListeners() {
-    console.log('[ChatStore] Setting up event listeners...')
+    if (listenersReady) return
+    listenersReady = true
 
-    await listen<TokenEvent>('chat:token', (event) => {
-      console.log('[ChatStore] Received chat:token event:', event.payload)
-      const { messageId, token, isDone } = event.payload
+    unlistenFns.push(
+      await listen<TokenEvent>('chat:token', (event) => {
+        const { messageId, token, isDone } = event.payload
+        if (isDone) {
+          finishGeneration(streamingMessageId.value ?? messageId)
+        } else {
+          appendToken(streamingMessageId.value ?? messageId, token)
+        }
+      })
+    )
 
-      if (isDone) {
-        console.log('[ChatStore] Generation done for message:', messageId)
-        finishGeneration(streamingMessageId.value ?? messageId)
-      } else {
-        console.log('[ChatStore] Appending token:', token, 'to message:', streamingMessageId.value ?? messageId)
-        appendToken(streamingMessageId.value ?? messageId, token)
+    unlistenFns.push(
+      await listen<{ messageId: number; error: string }>('chat:error', (event) => {
+        console.error('Generation error:', event.payload.error)
+        finishGeneration(event.payload.messageId)
+        appStore.setStatus('Generation failed')
+        const toastStore = useToastStore()
+        toastStore.error('Generation failed: ' + event.payload.error)
+      })
+    )
+
+    unlistenFns.push(
+      await listen<{ messageId: number; name: string; arguments: unknown }>(
+        'chat:tool-call',
+        (event) => {
+          const { messageId, name, arguments: args } = event.payload
+          const invocation: ToolInvocation = {
+            name,
+            arguments: args,
+            status: 'running',
+          }
+          attachToolCall(messageId, invocation)
+        }
+      )
+    )
+
+    unlistenFns.push(
+      await listen<{ messageId: number; name: string; ok: boolean; content: string }>(
+        'chat:tool-result',
+        (event) => {
+          const { messageId, name, ok, content } = event.payload
+          updateToolCallResult(messageId, name, ok, content)
+        }
+      )
+    )
+  }
+
+  // Tear down all chat event listeners. Safe to call multiple times.
+  function teardownListeners() {
+    for (const fn of unlistenFns) fn()
+    unlistenFns = []
+    listenersReady = false
+  }
+
+  function attachToolCall(messageId: number, invocation: ToolInvocation) {
+    let message = messages.value.find((m) => m.id === messageId)
+    if (!message) {
+      message = messages.value.find((m) => m.role === 'assistant' && m.isStreaming)
+    }
+    if (!message) return
+    if (!message.toolCalls) message.toolCalls = []
+    message.toolCalls.push(invocation)
+  }
+
+  function updateToolCallResult(
+    messageId: number,
+    name: string,
+    ok: boolean,
+    content: string
+  ) {
+    let message = messages.value.find((m) => m.id === messageId)
+    if (!message) {
+      message = messages.value.find((m) => m.role === 'assistant' && m.isStreaming)
+    }
+    if (!message || !message.toolCalls) return
+    // Update the most recent running invocation of this name.
+    for (let i = message.toolCalls.length - 1; i >= 0; i--) {
+      const inv = message.toolCalls[i]
+      if (inv.name === name && inv.status === 'running') {
+        inv.status = ok ? 'ok' : 'error'
+        inv.content = content
+        return
       }
-    })
-
-    await listen<{ messageId: number; error: string }>('chat:error', (event) => {
-      console.error('Generation error:', event.payload.error)
-      finishGeneration(event.payload.messageId)
-      appStore.setStatus('Generation failed')
-      const toastStore = useToastStore()
-      toastStore.error('Generation failed: ' + event.payload.error)
-    })
-
-    console.log('[ChatStore] Event listeners set up successfully')
+    }
   }
 
   return {
@@ -324,6 +451,7 @@ export const useChatStore = defineStore('chat', () => {
     renameSession,
     sendMessage,
     stopGeneration,
+    regenerateLast,
     appendToken,
     finishGeneration,
     toggleRag,
@@ -332,5 +460,6 @@ export const useChatStore = defineStore('chat', () => {
     clearAttachments,
     clearRagContext,
     setupListeners,
+    teardownListeners,
   }
 })

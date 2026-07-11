@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::api::{ApiServer, ApiServerConfig};
+use crate::api::{ApiServer, ApiServerConfig, AppStateProvider};
 use crate::error::CommandResult;
 use crate::state::AppState;
 
@@ -78,12 +78,13 @@ pub async fn get_api_server_status(state: State<'_, Arc<AppState>>) -> CommandRe
 /// Start the API server
 #[tauri::command]
 pub async fn start_api_server(state: State<'_, Arc<AppState>>) -> CommandResult<ApiServerStatus> {
-    let app_state = Arc::clone(state.inner());
+    let provider: Arc<dyn clowd_api::InferenceProvider> =
+        Arc::new(AppStateProvider::new(Arc::clone(state.inner())));
 
     {
         let mut server: tokio::sync::RwLockWriteGuard<'_, ApiServer> = state.api_server.write().await;
         server
-            .start(app_state)
+            .start(provider)
             .await
             .map_err(|e| crate::error::CommandError::internal(e.to_string()))?;
     }
@@ -129,9 +130,10 @@ pub async fn update_api_server_config(
     server.set_config(config);
 
     if was_running {
-        let app_state = Arc::clone(state.inner());
+        let provider: Arc<dyn clowd_api::InferenceProvider> =
+            Arc::new(AppStateProvider::new(Arc::clone(state.inner())));
         server
-            .start(app_state)
+            .start(provider)
             .await
             .map_err(|e| crate::error::CommandError::internal(e.to_string()))?;
     }

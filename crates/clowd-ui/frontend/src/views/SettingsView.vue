@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
-import type { SettingsTab } from '@/types'
+import { useToolsStore } from '@/stores/tools'
+import { useToastStore } from '@/stores/toast'
+import type { McpServerEntry, SettingsTab } from '@/types'
 import HelpIcon from '@/components/ui/HelpIcon.vue'
 
 const settingsStore = useSettingsStore()
+const toolsStore = useToolsStore()
+const toastStore = useToastStore()
 
 const tabs: { id: SettingsTab; label: string }[] = [
   { id: 'inference', label: 'Performance' },
@@ -13,12 +17,176 @@ const tabs: { id: SettingsTab; label: string }[] = [
   { id: 'chunking', label: 'Document Processing' },
   { id: 'retrieval', label: 'Search' },
   { id: 'api', label: 'API' },
+  { id: 'tools', label: 'Tools' },
+  { id: 'privacy', label: 'Privacy' },
   { id: 'appearance', label: 'Appearance' },
 ]
 
+// MCP server entry being edited (null = no modal open)
+const editingServer = ref<McpServerEntry | null>(null)
+const editingIndex = ref<number | null>(null)
+const newArg = ref('')
+const newEnvKey = ref('')
+const newEnvValue = ref('')
+const newCorsOrigin = ref('')
+const apiHealthOk = ref<boolean | null>(null)
+let healthPollHandle: ReturnType<typeof setInterval> | null = null
+
 onMounted(async () => {
   await settingsStore.loadSettings()
+  await toolsStore.refresh()
 })
+
+function openServerModal(server?: McpServerEntry, index?: number) {
+  editingServer.value = server
+    ? { ...server, args: [...server.args], env: { ...server.env } }
+    : { name: '', command: '', args: [], env: {}, enabled: true }
+  editingIndex.value = index ?? null
+}
+
+function closeServerModal() {
+  editingServer.value = null
+  editingIndex.value = null
+  newArg.value = ''
+  newEnvKey.value = ''
+  newEnvValue.value = ''
+}
+
+function saveServer() {
+  if (!editingServer.value || !editingServer.value.name || !editingServer.value.command) {
+    toastStore.error('Name and command are required')
+    return
+  }
+  const list = [...settingsStore.data.tools.mcpServers]
+  if (editingIndex.value !== null) {
+    list[editingIndex.value] = editingServer.value
+  } else {
+    list.push(editingServer.value)
+  }
+  settingsStore.updateTools('mcpServers', list)
+  closeServerModal()
+}
+
+function removeServer(index: number) {
+  const list = [...settingsStore.data.tools.mcpServers]
+  list.splice(index, 1)
+  settingsStore.updateTools('mcpServers', list)
+}
+
+async function testServer(server: McpServerEntry) {
+  try {
+    const tools = await toolsStore.testMcpServer({
+      name: server.name,
+      command: server.command,
+      args: server.args,
+      env: server.env,
+    })
+    toastStore.success(
+      tools.length
+        ? `OK — ${tools.length} tool(s): ${tools.map((t) => t.name).join(', ')}`
+        : 'Server responded but advertised no tools'
+    )
+  } catch (e) {
+    toastStore.error(`Test failed: ${e}`)
+  }
+}
+
+function addArg() {
+  if (editingServer.value && newArg.value.trim()) {
+    editingServer.value.args.push(newArg.value.trim())
+    newArg.value = ''
+  }
+}
+
+function removeArg(i: number) {
+  editingServer.value?.args.splice(i, 1)
+}
+
+function addEnvVar() {
+  if (editingServer.value && newEnvKey.value && newEnvValue.value) {
+    editingServer.value.env[newEnvKey.value] = newEnvValue.value
+    newEnvKey.value = ''
+    newEnvValue.value = ''
+  }
+}
+
+function removeEnvVar(key: string) {
+  if (editingServer.value) delete editingServer.value.env[key]
+}
+
+function addCorsOrigin() {
+  const trimmed = newCorsOrigin.value.trim()
+  if (!trimmed) return
+  const list = [...settingsStore.data.api.corsOrigins, trimmed]
+  settingsStore.updateApi('corsOrigins', list)
+  newCorsOrigin.value = ''
+}
+
+function removeCorsOrigin(i: number) {
+  const list = [...settingsStore.data.api.corsOrigins]
+  list.splice(i, 1)
+  settingsStore.updateApi('corsOrigins', list)
+}
+
+function regenerateAuthToken() {
+  const token =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2) + Date.now().toString(36)
+  settingsStore.updateApi('authToken', token)
+  toastStore.success('New token generated')
+}
+
+async function copyAuthToken() {
+  await navigator.clipboard.writeText(settingsStore.data.api.authToken)
+  toastStore.success('Token copied')
+}
+
+async function reloadTools() {
+  try {
+    await toolsStore.reload()
+    toastStore.success('Tools reloaded')
+  } catch (e) {
+    toastStore.error(`Reload failed: ${e}`)
+  }
+}
+
+async function pollHealth() {
+  if (!settingsStore.data.api.apiEnabled) {
+    apiHealthOk.value = null
+    return
+  }
+  const url = `http://${settingsStore.data.api.apiHost}:${settingsStore.data.api.apiPort}/health`
+  try {
+    const r = await fetch(url)
+    apiHealthOk.value = r.ok
+  } catch {
+    apiHealthOk.value = false
+  }
+}
+
+// Start a 5s poll when the API tab opens; clean up on leave.
+function startHealthPoll() {
+  if (healthPollHandle) return
+  void pollHealth()
+  healthPollHandle = setInterval(() => void pollHealth(), 5000)
+}
+function stopHealthPoll() {
+  if (healthPollHandle) {
+    clearInterval(healthPollHandle)
+    healthPollHandle = null
+  }
+}
+
+import { watch } from 'vue'
+watch(
+  () => settingsStore.currentTab,
+  (tab) => {
+    if (tab === 'api') startHealthPoll()
+    else stopHealthPoll()
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -320,9 +488,27 @@ onMounted(async () => {
         <div v-else-if="settingsStore.currentTab === 'api'" key="api" class="space-y-4">
           <div class="card p-4 space-y-4">
             <div class="flex items-center justify-between">
-              <div>
-                <div class="font-medium">Enable API</div>
-                <div class="text-sm text-text-secondary">Start HTTP API server</div>
+              <div class="flex items-center gap-3">
+                <div>
+                  <div class="font-medium flex items-center gap-2">
+                    Enable API
+                    <span
+                      v-if="apiHealthOk === true"
+                      class="inline-flex items-center gap-1 text-xs text-success"
+                    >
+                      <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+                      live
+                    </span>
+                    <span
+                      v-else-if="apiHealthOk === false && settingsStore.data.api.apiEnabled"
+                      class="inline-flex items-center gap-1 text-xs text-error"
+                    >
+                      <span class="w-1.5 h-1.5 rounded-full bg-error"></span>
+                      unreachable
+                    </span>
+                  </div>
+                  <div class="text-sm text-text-secondary">Start the local HTTP API server</div>
+                </div>
               </div>
               <button
                 class="w-12 h-6 rounded-full transition-colors relative"
@@ -356,6 +542,216 @@ onMounted(async () => {
               />
             </div>
           </div>
+
+          <div class="card p-4 space-y-3">
+            <div class="flex items-center gap-2">
+              <span class="font-medium">Bearer auth token</span>
+              <HelpIcon text="Empty = no auth. Set to require Authorization: Bearer &lt;token&gt; on every API call." />
+            </div>
+            <div class="flex gap-2">
+              <input
+                :value="settingsStore.data.api.authToken"
+                type="password"
+                class="input flex-1 font-mono"
+                placeholder="(no auth)"
+                @input="settingsStore.updateApi('authToken', ($event.target as HTMLInputElement).value)"
+              />
+              <button class="btn-secondary text-sm" @click="regenerateAuthToken">Regenerate</button>
+              <button
+                class="btn-ghost text-sm"
+                :disabled="!settingsStore.data.api.authToken"
+                @click="copyAuthToken"
+              >
+                Copy
+              </button>
+            </div>
+          </div>
+
+          <div class="card p-4 space-y-3">
+            <div class="flex items-center gap-2">
+              <span class="font-medium">CORS allowlist</span>
+              <HelpIcon text="Add origins that may call the API from a browser. Use '*' to allow any origin." />
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span
+                v-for="(o, i) in settingsStore.data.api.corsOrigins"
+                :key="`${o}-${i}`"
+                class="px-2 py-1 rounded bg-bg-tertiary text-sm flex items-center gap-2"
+              >
+                <span class="font-mono">{{ o }}</span>
+                <button
+                  class="text-text-secondary hover:text-error"
+                  @click="removeCorsOrigin(i)"
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+            <div class="flex gap-2">
+              <input
+                v-model="newCorsOrigin"
+                class="input flex-1 font-mono"
+                placeholder="http://localhost:5173"
+                @keyup.enter="addCorsOrigin"
+              />
+              <button class="btn-secondary text-sm" @click="addCorsOrigin">Add</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tools Settings -->
+        <div v-else-if="settingsStore.currentTab === 'tools'" key="tools" class="space-y-4">
+          <div class="card p-4 space-y-4">
+            <div>
+              <div class="font-medium mb-1">Built-in tools</div>
+              <div class="text-sm text-text-secondary mb-3">
+                Tools the model can call locally. Enable only what you need.
+              </div>
+            </div>
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-medium">Calculator</div>
+                  <div class="text-sm text-text-secondary">Math expressions</div>
+                </div>
+                <button
+                  class="w-12 h-6 rounded-full transition-colors relative"
+                  :class="settingsStore.data.tools.enableCalculator ? 'bg-accent' : 'bg-bg-tertiary'"
+                  @click="settingsStore.updateTools('enableCalculator', !settingsStore.data.tools.enableCalculator)"
+                >
+                  <span class="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform"
+                    :class="settingsStore.data.tools.enableCalculator ? 'left-7' : 'left-1'"></span>
+                </button>
+              </div>
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-medium">Web search + URL fetch</div>
+                  <div class="text-sm text-text-secondary">DuckDuckGo HTML; Brave API if a key is set</div>
+                </div>
+                <button
+                  class="w-12 h-6 rounded-full transition-colors relative"
+                  :class="settingsStore.data.tools.enableWebSearch ? 'bg-accent' : 'bg-bg-tertiary'"
+                  @click="settingsStore.updateTools('enableWebSearch', !settingsStore.data.tools.enableWebSearch)"
+                >
+                  <span class="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform"
+                    :class="settingsStore.data.tools.enableWebSearch ? 'left-7' : 'left-1'"></span>
+                </button>
+              </div>
+              <div v-if="settingsStore.data.tools.enableWebSearch">
+                <label class="font-medium block mb-2 text-sm">Brave Search API key (optional)</label>
+                <input
+                  :value="settingsStore.data.tools.braveApiKey"
+                  type="password"
+                  class="input w-full font-mono"
+                  placeholder="(falls back to DuckDuckGo if empty)"
+                  @input="settingsStore.updateTools('braveApiKey', ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-medium">File tools</div>
+                  <div class="text-sm text-text-secondary">
+                    Read/write inside <code>~/.clowd/workspace</code>
+                  </div>
+                </div>
+                <button
+                  class="w-12 h-6 rounded-full transition-colors relative"
+                  :class="settingsStore.data.tools.enableFileTools ? 'bg-accent' : 'bg-bg-tertiary'"
+                  @click="settingsStore.updateTools('enableFileTools', !settingsStore.data.tools.enableFileTools)"
+                >
+                  <span class="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform"
+                    :class="settingsStore.data.tools.enableFileTools ? 'left-7' : 'left-1'"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="font-medium">MCP servers</div>
+                <div class="text-sm text-text-secondary">
+                  Spawn external tool servers over stdio
+                </div>
+              </div>
+              <button class="btn-secondary text-sm" @click="openServerModal()">Add</button>
+            </div>
+
+            <div
+              v-if="settingsStore.data.tools.mcpServers.length === 0"
+              class="text-sm text-text-secondary py-2 text-center"
+            >
+              No MCP servers configured.
+            </div>
+
+            <div
+              v-for="(server, i) in settingsStore.data.tools.mcpServers"
+              :key="`${server.name}-${i}`"
+              class="flex items-center gap-3 p-2 rounded bg-bg-tertiary/40"
+            >
+              <div class="flex-1 min-w-0">
+                <div class="font-medium text-sm">{{ server.name }}</div>
+                <div class="text-xs text-text-secondary font-mono truncate">
+                  {{ server.command }} {{ server.args.join(' ') }}
+                </div>
+              </div>
+              <button class="btn-ghost text-xs" @click="testServer(server)">Test</button>
+              <button class="btn-ghost text-xs" @click="openServerModal(server, i)">Edit</button>
+              <button class="btn-ghost text-xs text-error" @click="removeServer(i)">Remove</button>
+            </div>
+          </div>
+
+          <div class="card p-4 space-y-3">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-medium">Max tool turns per message</span>
+                <span class="text-sm text-text-secondary">{{ settingsStore.data.tools.maxToolTurns }}</span>
+              </div>
+              <input
+                type="range"
+                :value="settingsStore.data.tools.maxToolTurns"
+                min="1"
+                max="10"
+                class="w-full"
+                @input="settingsStore.updateTools('maxToolTurns', Number(($event.target as HTMLInputElement).value))"
+              />
+              <div class="text-xs text-text-secondary mt-1">
+                Hard cap on how many times the model can call tools in a single user message.
+              </div>
+            </div>
+            <button class="btn-secondary text-sm" @click="reloadTools">Apply changes (reload)</button>
+          </div>
+        </div>
+
+        <!-- Privacy Settings -->
+        <div v-else-if="settingsStore.currentTab === 'privacy'" key="privacy" class="space-y-4">
+          <div class="card p-4 space-y-4">
+            <div class="flex items-center justify-between opacity-70">
+              <div>
+                <div class="font-medium">Telemetry</div>
+                <div class="text-sm text-text-secondary">
+                  Clowd does not collect telemetry. This switch is locked off.
+                </div>
+              </div>
+              <span class="px-2 py-1 text-xs rounded bg-bg-tertiary">Off</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="font-medium">Offline mode</div>
+                <div class="text-sm text-text-secondary">
+                  Block all outbound HTTP (model downloads, web search).
+                </div>
+              </div>
+              <button
+                class="w-12 h-6 rounded-full transition-colors relative"
+                :class="settingsStore.data.privacy.offlineMode ? 'bg-accent' : 'bg-bg-tertiary'"
+                @click="settingsStore.updatePrivacy('offlineMode', !settingsStore.data.privacy.offlineMode)"
+              >
+                <span class="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform"
+                  :class="settingsStore.data.privacy.offlineMode ? 'left-7' : 'left-1'"></span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <!-- Appearance Settings -->
@@ -369,8 +765,8 @@ onMounted(async () => {
                 @change="settingsStore.updateAppearance('theme', ($event.target as HTMLSelectElement).value as 'dark' | 'light' | 'system')"
               >
                 <option value="dark">Dark</option>
-                <option value="light">Light (Coming Soon)</option>
-                <option value="system">System (Coming Soon)</option>
+                <option value="light" disabled>Light (Coming Soon)</option>
+                <option value="system" disabled>System (Coming Soon)</option>
               </select>
             </div>
 
@@ -391,6 +787,116 @@ onMounted(async () => {
           </div>
         </div>
       </Transition>
+    </div>
+
+    <!-- MCP server modal -->
+    <div
+      v-if="editingServer"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+      @click.self="closeServerModal"
+    >
+      <div class="card w-[520px] max-w-[92vw] max-h-[80vh] overflow-y-auto p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-semibold">
+            {{ editingIndex === null ? 'Add' : 'Edit' }} MCP server
+          </h2>
+          <button class="btn-ghost" @click="closeServerModal">×</button>
+        </div>
+
+        <div>
+          <label class="font-medium text-sm block mb-1">Name</label>
+          <input
+            v-model="editingServer.name"
+            type="text"
+            class="input w-full"
+            placeholder="e.g. filesystem"
+          />
+        </div>
+
+        <div>
+          <label class="font-medium text-sm block mb-1">Command</label>
+          <input
+            v-model="editingServer.command"
+            type="text"
+            class="input w-full font-mono"
+            placeholder="npx"
+          />
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="font-medium text-sm">Arguments</label>
+          </div>
+          <div class="space-y-1 mb-2">
+            <div
+              v-for="(arg, i) in editingServer.args"
+              :key="i"
+              class="flex items-center gap-2"
+            >
+              <code class="flex-1 px-2 py-1 bg-bg-tertiary rounded text-xs">{{ arg }}</code>
+              <button class="btn-ghost text-xs text-error" @click="removeArg(i)">Remove</button>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <input
+              v-model="newArg"
+              type="text"
+              class="input flex-1 font-mono text-sm"
+              placeholder="-y @modelcontextprotocol/server-filesystem"
+              @keyup.enter="addArg"
+            />
+            <button class="btn-secondary text-sm" @click="addArg">Add</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="font-medium text-sm block mb-1">Environment variables</label>
+          <div class="space-y-1 mb-2">
+            <div
+              v-for="(value, key) in editingServer.env"
+              :key="key"
+              class="flex items-center gap-2"
+            >
+              <code class="flex-1 px-2 py-1 bg-bg-tertiary rounded text-xs">
+                {{ key }}={{ value }}
+              </code>
+              <button class="btn-ghost text-xs text-error" @click="removeEnvVar(key)">
+                Remove
+              </button>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <input
+              v-model="newEnvKey"
+              type="text"
+              class="input flex-1 font-mono text-sm"
+              placeholder="KEY"
+            />
+            <input
+              v-model="newEnvValue"
+              type="text"
+              class="input flex-1 font-mono text-sm"
+              placeholder="value"
+            />
+            <button class="btn-secondary text-sm" @click="addEnvVar">Add</button>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <input
+            id="server-enabled"
+            v-model="editingServer.enabled"
+            type="checkbox"
+          />
+          <label for="server-enabled" class="text-sm">Enabled</label>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-border">
+          <button class="btn-ghost" @click="closeServerModal">Cancel</button>
+          <button class="btn-secondary" @click="testServer(editingServer)">Test</button>
+          <button class="btn-primary" @click="saveServer">Save</button>
+        </div>
+      </div>
     </div>
   </div>
 </template>

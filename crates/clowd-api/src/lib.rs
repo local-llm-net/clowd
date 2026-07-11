@@ -1,5 +1,27 @@
-//! clowd-api: OpenAI-compatible HTTP API.
+//! clowd-api: OpenAI-, Anthropic-, and Ollama-compatible HTTP server.
+//!
+//! This crate is *inference-backend agnostic*. The server is generic over an
+//! `InferenceProvider` trait: an embedder + a streaming text-generation source.
+//! Plug in any implementation — Clowd's `clowd-inference` crate ships one, but
+//! this crate could be embedded into any host (CLI, Lambda, integration test).
+//!
+//! ```no_run
+//! use std::sync::Arc;
+//! use clowd_api::{ApiServer, ApiServerConfig, InferenceProvider};
+//!
+//! async fn run(provider: Arc<dyn InferenceProvider>) {
+//!     let mut server = ApiServer::new(ApiServerConfig::default());
+//!     server.start(provider).await.unwrap();
+//! }
+//! ```
 
-pub mod routes;
+pub mod auth;
+pub mod config;
+pub mod handlers;
+pub mod provider;
+pub mod server;
+pub mod types;
 
-pub use routes::create_router;
+pub use config::ApiServerConfig;
+pub use provider::{GenerationStream, InferenceProvider, ProviderError, ProviderResult};
+pub use server::{ApiServer, ApiServerError, SharedApiServer};

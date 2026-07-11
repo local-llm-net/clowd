@@ -5,6 +5,8 @@ export type SettingsTab =
   | 'chunking'
   | 'retrieval'
   | 'api'
+  | 'tools'
+  | 'privacy'
   | 'appearance'
 
 export interface InferenceSettings {
@@ -49,6 +51,30 @@ export interface ApiSettings {
   apiEnabled: boolean
   apiPort: number
   apiHost: string
+  authToken: string
+  corsOrigins: string[]
+}
+
+export interface McpServerEntry {
+  name: string
+  command: string
+  args: string[]
+  env: Record<string, string>
+  enabled: boolean
+}
+
+export interface ToolsSettings {
+  mcpServers: McpServerEntry[]
+  enableWebSearch: boolean
+  braveApiKey: string
+  enableCalculator: boolean
+  enableFileTools: boolean
+  maxToolTurns: number
+}
+
+export interface PrivacySettings {
+  telemetryEnabled: boolean
+  offlineMode: boolean
 }
 
 export interface AppearanceSettings {
@@ -63,6 +89,8 @@ export interface SettingsData {
   chunking: ChunkingSettings
   retrieval: RetrievalSettings
   api: ApiSettings
+  tools: ToolsSettings
+  privacy: PrivacySettings
   appearance: AppearanceSettings
 }
 
@@ -79,7 +107,7 @@ export const defaultSettings: SettingsData = {
     topK: 40,
   },
   models: {
-    embeddingModelId: 'snowflake-arctic-embed-xs',
+    embeddingModelId: 'potion-base-8M',
     customEmbeddingPath: '',
     autoDownloadEmbedding: true,
   },
@@ -102,8 +130,22 @@ export const defaultSettings: SettingsData = {
   },
   api: {
     apiEnabled: false,
-    apiPort: 3000,
+    apiPort: 11434,
     apiHost: '127.0.0.1',
+    authToken: '',
+    corsOrigins: ['http://localhost:*', 'http://127.0.0.1:*'],
+  },
+  tools: {
+    mcpServers: [],
+    enableWebSearch: false,
+    braveApiKey: '',
+    enableCalculator: true,
+    enableFileTools: false,
+    maxToolTurns: 5,
+  },
+  privacy: {
+    telemetryEnabled: false,
+    offlineMode: true,
   },
   appearance: {
     theme: 'dark',

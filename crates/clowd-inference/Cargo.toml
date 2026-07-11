@@ -15,6 +15,9 @@ tracing.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 mullama.workspace = true
+# Potion / Model2Vec static embeddings (pure-Rust, CPU-first, no llama.cpp).
+# `fancy-regex` avoids the C `onig` build; `hf-hub` lets it fetch the model.
+model2vec-rs = { version = "0.2.1", default-features = false, features = ["hf-hub", "fancy-regex"] }
 futures = "0.3"
 dirs = "5"
 

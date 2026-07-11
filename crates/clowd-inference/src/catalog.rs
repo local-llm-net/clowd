@@ -1,7 +1,7 @@
 //! Model catalog for HuggingFace integration.
 
 use clowd_core::{clowd_home, ClowdError, CompatibilityTier, ModelType, Result, SystemInfo};
-use mullama::huggingface::{DownloadProgress as HFDownloadProgress, GGUFFile, HFClient};
+use mullama::hf::{DownloadProgress as HFDownloadProgress, GGUFFile, HFClient};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc;
@@ -110,28 +110,25 @@ impl ModelCatalog {
                 description: Some("Compact and efficient chat model".to_string()),
             },
             ModelInfo {
-                id: "snowflake-arctic-embed-xs".to_string(),
-                name: "Snowflake Arctic Embed XS".to_string(),
-                hf_repo: "ChristianAzinn/snowflake-arctic-embed-xs-gguf".to_string(),
-                hf_file: "snowflake-arctic-embed-xs-f16.gguf".to_string(),
+                id: "potion-base-8M".to_string(),
+                name: "Potion Base 8M".to_string(),
+                hf_repo: "minishlab/potion-base-8M".to_string(),
+                hf_file: "model.safetensors".to_string(),
                 model_type: ModelType::Embedding,
-                size_bytes: 45 * 1024 * 1024,     // ~45 MB
-                ram_required: 100 * 1024 * 1024,  // 100 MB RAM
-                quantizations: vec!["f16".to_string(), "Q8_0".to_string()],
-                tags: vec!["embedding".to_string(), "tiny".to_string(), "fast".to_string(), "default".to_string()],
-                description: Some("Tiny but powerful embedding model (22M params, 384 dims) - Default".to_string()),
-            },
-            ModelInfo {
-                id: "nomic-embed-text".to_string(),
-                name: "Nomic Embed Text".to_string(),
-                hf_repo: "nomic-ai/nomic-embed-text-v1.5-GGUF".to_string(),
-                hf_file: "nomic-embed-text-v1.5.Q4_K_M.gguf".to_string(),
-                model_type: ModelType::Embedding,
-                size_bytes: 200 * 1024 * 1024,
-                ram_required: 500 * 1024 * 1024,
-                quantizations: vec!["Q4_K_M".to_string()],
-                tags: vec!["embedding".to_string(), "small".to_string()],
-                description: Some("Fast embedding model for document vectorization".to_string()),
+                size_bytes: 30 * 1024 * 1024,    // ~30 MB
+                ram_required: 60 * 1024 * 1024,  // ~60 MB RAM
+                quantizations: vec!["f32".to_string()],
+                tags: vec![
+                    "embedding".to_string(),
+                    "static".to_string(),
+                    "model2vec".to_string(),
+                    "cpu".to_string(),
+                    "default".to_string(),
+                ],
+                description: Some(
+                    "Potion (Model2Vec) static embeddings — 256 dims, CPU-only, no llama.cpp. Default embedder."
+                        .to_string(),
+                ),
             },
             ModelInfo {
                 id: "whisper-small".to_string(),
@@ -176,12 +173,12 @@ impl ModelCatalog {
 
     /// Get the default embedding model.
     pub fn default_embedding_model() -> &'static str {
-        "snowflake-arctic-embed-xs"
+        "potion-base-8M"
     }
 
     /// Get the default embedding model dimensions.
     pub fn default_embedding_dimensions() -> usize {
-        384
+        256
     }
 
     /// Calculate compatibility tier for a model.
@@ -245,7 +242,7 @@ impl ModelCatalog {
 
         // Set up progress callback
         let model_id_clone = model_id.to_string();
-        let progress_callback: Option<mullama::huggingface::ProgressCallback> =
+        let progress_callback: Option<mullama::hf::ProgressCallback> =
             if let Some(tx) = progress_tx {
                 Some(Box::new(move |hf_progress: HFDownloadProgress| {
                     let progress = DownloadProgress {

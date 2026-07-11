@@ -1,0 +1,23 @@
+name: Question
+description: A question that isn't a bug report.
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For broader discussion please use [Discussions](https://github.com/clowd-app/clowd/discussions).
+        Use this template for narrow, answerable questions.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What you've tried, what docs you've read.

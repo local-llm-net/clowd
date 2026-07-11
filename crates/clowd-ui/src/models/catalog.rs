@@ -311,42 +311,21 @@ pub fn get_catalog() -> Vec<CatalogModel> {
 
         // === EMBEDDING MODELS ===
 
-        // all-minilm (default embedding)
+        // potion-base-8M (default embedder — Model2Vec static embeddings, CPU-only)
         CatalogModel {
-            ollama_name: "all-minilm:latest".to_string(),
-            display_name: "all-MiniLM-L6".to_string(),
-            description: "Fast, 384-dim embeddings".to_string(),
-            params: "23M".to_string(),
+            ollama_name: "minishlab/potion-base-8M".to_string(),
+            display_name: "Potion Base 8M".to_string(),
+            description: "Static 256-dim embeddings, CPU-only (Model2Vec)".to_string(),
+            params: "8M".to_string(),
             model_type: ModelType::Embedding,
             size_tier: SizeTier::Tiny,
             is_default: true,
-            tags: vec!["embedding".into(), "fast".into(), "default".into()],
-            capabilities: Default::default(),
-        },
-
-        // nomic-embed-text
-        CatalogModel {
-            ollama_name: "nomic-embed-text:latest".to_string(),
-            display_name: "Nomic Embed Text".to_string(),
-            description: "High quality 768-dim embeddings".to_string(),
-            params: "137M".to_string(),
-            model_type: ModelType::Embedding,
-            size_tier: SizeTier::Tiny,
-            is_default: false,
-            tags: vec!["embedding".into(), "quality".into()],
-            capabilities: Default::default(),
-        },
-
-        // mxbai-embed-large
-        CatalogModel {
-            ollama_name: "mxbai-embed-large:latest".to_string(),
-            display_name: "mxbai Embed Large".to_string(),
-            description: "Best quality 1024-dim embeddings".to_string(),
-            params: "335M".to_string(),
-            model_type: ModelType::Embedding,
-            size_tier: SizeTier::Small,
-            is_default: false,
-            tags: vec!["embedding".into(), "best".into()],
+            tags: vec![
+                "embedding".into(),
+                "static".into(),
+                "cpu".into(),
+                "default".into(),
+            ],
             capabilities: Default::default(),
         },
 

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Discussions
+    url: https://github.com/clowd-app/clowd/discussions
+    about: Open-ended questions, ideas, show-and-tell.
+  - name: 🔒 Security report
+    url: https://github.com/clowd-app/clowd/security/advisories/new
+    about: Privately report a vulnerability.

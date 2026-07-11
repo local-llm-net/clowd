@@ -1,44 +1,119 @@
-# clowd
+<div align="center">
 
-clowd is a CPU-first local AI assistant focused on small language models (SLMs), stability, and great UX. It runs fully offline, ships as a desktop app, and exposes a clean local API for integrations.
+<img src="assets/brand/logo.svg" alt="Clowd" width="120" />
 
-## Why clowd
-- Local by default: privacy and control without cloud dependency.
-- CPU-first: fast, stable, and accessible on everyday hardware.
-- Opinionated and narrow: fewer features, done well.
-- Extensible: clear interfaces for storage, analytics, and search.
+# Clowd
 
-## Planned capabilities
-- Local chat with SLMs using a native Rust runtime.
-- Model catalog with hardware-aware recommendations.
-- Document ingestion, chunking, and retrieval.
-- Full-text search (tantivy) and hybrid retrieval.
-- Analytics on usage and corpus via DuckDB.
-- Desktop UI built with Slint.
+### Run local LLMs on your laptop. Privately. Fast. Beautifully.
 
-## Technology stack
-- Rust core runtime and services.
-- Slint for the desktop UI.
-- SQLite for operational storage (trait-based). 
-- DuckDB for analytics and statistics (trait-based).
-- Tantivy for full-text search.
-- Mullama for local inference.
+[![Build](https://img.shields.io/github/actions/workflow/status/clowd-app/clowd/ci.yml?branch=main&label=build&logo=github)](https://github.com/clowd-app/clowd/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/clowd-app/clowd?logo=github&label=release)](https://github.com/clowd-app/clowd/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/clowd-app/clowd/total?logo=github&label=downloads)](https://github.com/clowd-app/clowd/releases)
+[![License](https://img.shields.io/github/license/clowd-app/clowd?color=blue)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/clowd-app/clowd?style=flat&logo=github)](https://github.com/clowd-app/clowd/stargazers)
 
-## Repository structure
-- `README.md`: overview and entry point.
-- `docs/README.md`: documentation map.
-- `docs/vision.md`: product scope and principles.
-- `docs/architecture.md`: system design and component boundaries.
-- `docs/data-layer.md`: storage and analytics design.
-- `docs/search.md`: retrieval and indexing design.
-- `docs/inference.md`: model runtime and management.
-- `docs/roadmap.md`: phased build plan.
+![macOS](https://img.shields.io/badge/macOS-12+-000?logo=apple&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-10+-0078D4?logo=windows&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-deb/AppImage-FCC624?logo=linux&logoColor=black)
+[![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%202-24C8DB?logo=tauri&logoColor=white)](https://tauri.app)
+[![Made with Rust](https://img.shields.io/badge/made%20with-Rust-CE412B?logo=rust&logoColor=white)](https://www.rust-lang.org)
+
+<br/>
+
+<img src="assets/brand/screenshot.png" alt="Clowd chat screenshot" width="820" />
+
+</div>
+
+---
+
+Clowd is a CPU-first desktop runtime for **small language models**. It runs entirely on your machine, ships as a native installer, and gives you a fast, beautiful chat UI on top of a local OpenAI-compatible API your editor can plug into. No accounts, no cloud, no telemetry.
+
+## Highlights
+
+- 💬 **Streaming chat** with markdown, syntax-highlighted code blocks, copy buttons, tok/s readout, and message regeneration.
+- 📚 **Document RAG** — drop in PDFs, text, or images (OCR), ask questions with citations. Hybrid Tantivy + vector retrieval.
+- 🧑‍💻 **Coding integration** — built-in OpenAI/Anthropic/Ollama-compatible API server for Cursor, Continue, VS Code, and any tool that speaks `chat/completions`.
+- 🛠 **Tool calling** — MCP server support over stdio, plus built-in web search (DuckDuckGo / Brave), URL fetch, sandboxed file I/O, and calculator.
+- 🎙 **Voice in** — push-to-talk transcription via Whisper.
+- 🔒 **Private by default** — offline mode on by default; no telemetry; data lives in `~/.clowd/`.
+- ⚡ **CPU-first** — designed for small, quantized models that run great on laptops without a GPU.
+
+## Install
+
+| Platform | Download | Notes |
+| --- | --- | --- |
+| macOS (Apple Silicon + Intel) | [Clowd.dmg](https://github.com/clowd-app/clowd/releases/latest) | Signed + notarized |
+| Windows 10/11 | [Clowd.msi](https://github.com/clowd-app/clowd/releases/latest) | Signed installer |
+| Linux | [Clowd.AppImage](https://github.com/clowd-app/clowd/releases/latest) / `.deb` | x86_64 |
+| Build from source | See [docs](./documentation/docs/getting-started/install.md) | Rust 1.78+ and Node 20+ |
+
+## Quickstart
+
+1. **Install** Clowd from the link above.
+2. **Pick a model** from the Models tab (`Llama 3.2 3B` is a good first choice — runs in ~4 GB RAM).
+3. **Chat.** That's it.
+
+Need RAG? Drop documents into the Documents tab. Need an API? Flip on the API server in the Coding tab and point Cursor at `http://localhost:11434/v1`.
+
+## Use it with your editor
+
+**Cursor / Continue / VS Code Copilot Chat** — set:
+
+```yaml
+baseURL: http://localhost:11434/v1
+apiKey:  not-needed     # or set a bearer token in Clowd's Settings
+model:   clowd
+```
+
+Clowd implements OpenAI's `/v1/chat/completions` (streaming SSE), `/v1/embeddings`, and `/v1/models`, plus Anthropic `/v1/messages` and Ollama `/api/chat` for compatibility.
+
+Full integration recipes are in the [Cursor](./documentation/docs/guides/using-with-cursor.md) and [Continue](./documentation/docs/guides/using-with-continue.md) guides.
+
+## Documentation
+
+- [Getting started](./documentation/docs/getting-started/install.md)
+- [Features](./documentation/docs/features/chat.md) — chat, models, RAG, coding, tools, voice
+- [API reference](./documentation/docs/reference/api.md)
+- [Settings](./documentation/docs/reference/settings.md)
+- [Troubleshooting](./documentation/docs/troubleshooting.md)
+
+Internal design notes live in [`/docs`](./docs).
+
+## How it's built
+
+Rust workspace, Tauri 2 shell, Vue 3 + Pinia frontend, Tailwind theme.
+
+| Crate | Purpose |
+| --- | --- |
+| `clowd-ui` | Tauri app, frontend, OpenAI-compat API server |
+| `clowd-inference` | LLM + embedding engines (built on [mullama](https://github.com/dipankarsarkar/mullama) / llama.cpp) |
+| `clowd-storage` | SQLite + sqlite-vec (sessions, messages, vectors) |
+| `clowd-search` | Tantivy full-text + hybrid retrieval |
+| `clowd-tools` | MCP client, built-in tools |
+| `clowd-audio` | Whisper transcription |
+| `clowd-analytics` | DuckDB analytics |
+| `clowd-core` | Shared types, chunking, OCR, hardware detection |
+| `clowd-scripting` | Rhai scripting engine |
 
 ## Roadmap
-See `docs/roadmap.md` for phased milestones and deliverables.
+
+- [x] Streaming chat, RAG, local API server
+- [x] MCP tool calling, built-in web search
+- [ ] Multi-model swap without restart
+- [ ] Voice-out (TTS)
+- [ ] Vision models (LLaVA / Qwen-VL)
+- [ ] Mobile companion app
+- [ ] Plugin marketplace
 
 ## Contributing
-Early stage. If you want to contribute, open an issue with the area you want to help with (UI, runtime, retrieval, or data).
+
+Pull requests and issues welcome. Start with [CONTRIBUTING.md](./CONTRIBUTING.md), then pick a [good first issue](https://github.com/clowd-app/clowd/labels/good%20first%20issue).
+
+## Community
+
+- [GitHub Discussions](https://github.com/clowd-app/clowd/discussions) — questions, ideas
+- [Issues](https://github.com/clowd-app/clowd/issues) — bug reports
 
 ## License
-MIT.
+
+[MIT](LICENSE) — © 2026 Neul Labs.

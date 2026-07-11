@@ -14,10 +14,13 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
-authors = ["clowd contributors"]
+authors = ["Clowd Contributors"]
+repository = "https://github.com/clowd-app/clowd"
+homepage = "https://clowd.app"
+description = "CPU-first desktop runtime for local small language models"
 
 [workspace.dependencies]
 # Async runtime
@@ -46,6 +49,9 @@ rusqlite = { version = "0.31", features = ["bundled", "load_extension"] }
 duckdb = { version = "1.0", features = ["bundled"] }
 
 # Inference
+# TODO: switch to crates.io once mullama republishes with `configs/**/*` in
+# `[package].include` (the 0.3.0 .crate omits configs/models.toml that
+# daemon/registry.rs reads via include_str!). Tracking on the mullama side.
 mullama = { path = "../mullama", features = ["async", "tokio-runtime", "daemon"] }
 
 # Search

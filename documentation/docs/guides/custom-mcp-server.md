@@ -1,0 +1,97 @@
+# Writing a custom MCP server
+
+Clowd is an [MCP](https://modelcontextprotocol.io) client. Any executable that speaks the MCP stdio JSON-RPC protocol works.
+
+## The basics
+
+MCP servers communicate with the client over their **stdin/stdout** as line-delimited JSON-RPC 2.0. Clowd:
+
+1. Spawns the server process with your configured command/args.
+2. Sends `initialize` with protocol version `2024-11-05`.
+3. Sends a `notifications/initialized` heartbeat.
+4. Calls `tools/list` to discover capabilities.
+5. Calls `tools/call` whenever the model invokes one of your tools.
+
+## A minimal Python server
+
+```python title="weather_server.py"
+import json
+import sys
+
+def reply(id, result=None, error=None):
+    msg = {"jsonrpc": "2.0", "id": id}
+    if error is not None:
+        msg["error"] = {"code": -32000, "message": error}
+    else:
+        msg["result"] = result
+    sys.stdout.write(json.dumps(msg) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    req = json.loads(line)
+    method = req.get("method")
+    rid = req.get("id")
+
+    if method == "initialize":
+        reply(rid, {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "weather", "version": "0.1"}
+        })
+
+    elif method == "tools/list":
+        reply(rid, {
+            "tools": [{
+                "name": "get_weather",
+                "description": "Get current weather for a city.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"city": {"type": "string"}},
+                    "required": ["city"]
+                }
+            }]
+        })
+
+    elif method == "tools/call":
+        args = req["params"]["arguments"]
+        city = args.get("city", "unknown")
+        reply(rid, {
+            "content": [{"type": "text", "text": f"Sunny in {city}, 22°C."}]
+        })
+```
+
+## Register it in Clowd
+
+**Settings → Tools → MCP servers → Add:**
+
+| Field | Value |
+| --- | --- |
+| Name | `weather` |
+| Command | `python3` |
+| Args | `/path/to/weather_server.py` |
+
+Save. The status flips to ✅ Connected. Your `get_weather` tool is now in the catalog.
+
+## Test it
+
+In the Chat: *"What's the weather in Tokyo?"* — the model should call `get_weather`. Watch Clowd's logs (`RUST_LOG=clowd=debug`) for the JSON-RPC frames.
+
+## Existing servers
+
+The MCP community maintains many ready-to-use servers. Try:
+
+- `@modelcontextprotocol/server-filesystem` — read/write files
+- `@modelcontextprotocol/server-github` — interact with GitHub
+- `@modelcontextprotocol/server-postgres` — query Postgres
+- `@modelcontextprotocol/server-puppeteer` — browser automation
+
+```text title="example for filesystem MCP"
+Command: npx
+Args:    -y @modelcontextprotocol/server-filesystem /Users/you/Documents
+```
+
+## Debugging
+
+- Run the server standalone first: `echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | python3 weather_server.py`
+- Set `RUST_LOG=clowd_tools=debug` to see every JSON-RPC frame Clowd sends and receives.
+- Server `stderr` is forwarded to Clowd's log.

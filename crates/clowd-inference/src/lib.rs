@@ -7,11 +7,11 @@ pub mod model;
 
 pub use catalog::{DownloadProgress, InstalledModel, ModelCatalog, ModelInfo};
 pub use chat::{ChatEngine, ChatMessage, ChatRequest, ChatResponse, FinishReason, Role, StreamToken};
-pub use embedding::EmbeddingEngine;
+pub use embedding::{EmbeddingEngine, DEFAULT_POTION_MODEL};
 pub use model::{ChatToken, InferenceEngine, LoadedModel};
 
 // Re-export mullama for access to types
 pub use mullama;
 
 // Re-export common mullama types for convenience
-pub use mullama::huggingface::{GGUFFile, HFClient, HFModelInfo, QuantizationType};
+pub use mullama::hf::{GGUFFile, HFClient, HFModelInfo, QuantizationType};

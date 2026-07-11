@@ -19,17 +19,6 @@ const systemStore = useSystemStore()
       </span>
     </div>
 
-    <!-- Embedding Status -->
-    <div class="flex items-center gap-2 text-xs">
-      <span
-        class="status-dot"
-        :class="appStore.embeddingModelLoaded ? 'status-dot-success' : 'status-dot-inactive'"
-      ></span>
-      <span class="text-text-secondary">
-        {{ appStore.embeddingModelLoaded ? 'Search Ready' : 'Search not available' }}
-      </span>
-    </div>
-
     <!-- Status Text -->
     <div class="text-xs text-text-secondary/70 truncate">
       {{ appStore.statusText }}

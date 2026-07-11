@@ -112,6 +112,20 @@ export const useSettingsStore = defineStore('settings', () => {
     data.value.appearance[key] = value
   }
 
+  function updateTools<K extends keyof SettingsData['tools']>(
+    key: K,
+    value: SettingsData['tools'][K]
+  ) {
+    data.value.tools[key] = value
+  }
+
+  function updatePrivacy<K extends keyof SettingsData['privacy']>(
+    key: K,
+    value: SettingsData['privacy'][K]
+  ) {
+    data.value.privacy[key] = value
+  }
+
   return {
     // State
     currentTab,
@@ -132,5 +146,7 @@ export const useSettingsStore = defineStore('settings', () => {
     updateRetrieval,
     updateApi,
     updateAppearance,
+    updateTools,
+    updatePrivacy,
   }
 })

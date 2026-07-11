@@ -12,3 +12,18 @@ thiserror.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 mullama.workspace = true
+
+# Whisper (whisper.cpp Rust binding). Compile is slow on first build (~3 min)
+# because it builds the underlying C++ whisper.cpp library.
+whisper-rs = { version = "0.13", default-features = false }
+
+# Audio decode + resample for raw browser MediaRecorder blobs.
+symphonia = { version = "0.5", default-features = false, features = [
+    "wav",
+    "ogg",
+    "vorbis",
+    "mp3",
+    "isomp4",
+    "aac",
+] }
+rubato = "0.15"

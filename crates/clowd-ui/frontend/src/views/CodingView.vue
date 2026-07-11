@@ -1,43 +1,64 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useCodingStore } from '@/stores/coding'
 import { useModelsStore } from '@/stores/models'
-import type { CompatibilityTier } from '@/types'
 import Tooltip from '@/components/ui/Tooltip.vue'
+import { useCompatibilityTier } from '@/composables/useCompatibilityTier'
 
 const codingStore = useCodingStore()
 const modelsStore = useModelsStore()
 
+const { getTierColor, getTierLabel, getTierTooltip } = useCompatibilityTier()
+
 const activeTab = ref<'models' | 'api'>('models')
 const copiedEndpoint = ref<string | null>(null)
+
+// Health-probe state: pulse `/health` every 5s while the API tab is open and
+// the server is reported running. Null = no probe in flight yet.
+const healthOk = ref<boolean | null>(null)
+let healthHandle: ReturnType<typeof setInterval> | null = null
+
+async function probeHealth() {
+  const endpoint = codingStore.openaiEndpoint
+  if (!codingStore.isServerRunning || !endpoint) {
+    healthOk.value = null
+    return
+  }
+  // openaiEndpoint ends in /v1; trim to get the root for /health.
+  const root = endpoint.replace(/\/v1\/?$/, '')
+  try {
+    const r = await fetch(`${root}/health`)
+    healthOk.value = r.ok
+  } catch {
+    healthOk.value = false
+  }
+}
+
+function startHealthPolling() {
+  stopHealthPolling()
+  void probeHealth()
+  healthHandle = setInterval(() => void probeHealth(), 5000)
+}
+function stopHealthPolling() {
+  if (healthHandle) {
+    clearInterval(healthHandle)
+    healthHandle = null
+  }
+}
+
+watch(
+  () => [activeTab.value, codingStore.isServerRunning] as const,
+  ([tab, running]) => {
+    if (tab === 'api' && running) startHealthPolling()
+    else stopHealthPolling()
+  },
+  { immediate: true }
+)
 
 onMounted(async () => {
   await codingStore.initialize()
 })
-
-function getTierColor(tier: CompatibilityTier) {
-  switch (tier) {
-    case 'runs_well': return 'bg-success/20 text-success'
-    case 'may_be_slow': return 'bg-warning/20 text-warning'
-    case 'wont_fit': return 'bg-error/20 text-error'
-  }
-}
-
-function getTierLabel(tier: CompatibilityTier) {
-  switch (tier) {
-    case 'runs_well': return 'Runs Well'
-    case 'may_be_slow': return 'May Be Slow'
-    case 'wont_fit': return "Won't Fit"
-  }
-}
-
-function getTierTooltip(tier: CompatibilityTier) {
-  switch (tier) {
-    case 'runs_well': return 'This model fits comfortably in your available memory'
-    case 'may_be_slow': return 'This model may run slowly due to limited memory'
-    case 'wont_fit': return "This model is too large for your available memory"
-  }
-}
+onBeforeUnmount(stopHealthPolling)
 
 async function copyToClipboard(text: string, label: string) {
   try {
@@ -158,7 +179,20 @@ async function copyToClipboard(text: string, label: string) {
           <div class="card p-4 mb-4">
             <div class="flex items-center justify-between mb-4">
               <div>
-                <h2 class="font-medium">API Server</h2>
+                <h2 class="font-medium flex items-center gap-2">
+                  API Server
+                  <span
+                    v-if="codingStore.isServerRunning"
+                    class="inline-flex items-center gap-1 text-xs"
+                    :class="healthOk === true ? 'text-success' : healthOk === false ? 'text-error' : 'text-text-secondary'"
+                  >
+                    <span
+                      class="w-1.5 h-1.5 rounded-full"
+                      :class="healthOk === true ? 'bg-success' : healthOk === false ? 'bg-error' : 'bg-text-secondary animate-pulse'"
+                    ></span>
+                    {{ healthOk === true ? 'healthy' : healthOk === false ? 'unreachable' : 'probing' }}
+                  </span>
+                </h2>
                 <p class="text-xs text-text-secondary mt-1">
                   OpenAI & Anthropic compatible endpoint for external tools
                 </p>

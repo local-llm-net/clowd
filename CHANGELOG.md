@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to this project will be documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] — 2026-05-19
+
+First public release.
+
+### Added
+- Streaming chat UI with markdown rendering (`markdown-it` + DOMPurify), syntax highlighting (Shiki), copy-to-clipboard code blocks, blinking cursor, auto-scroll, jump-to-latest pill, tok/s readout, regenerate action, and prompt-starter empty state.
+- OpenAI-, Anthropic-, and Ollama-compatible local HTTP API server with real SSE streaming, bearer-token auth, CORS, and a `/v1/models` listing that includes loaded + locally downloaded GGUFs.
+- Built-in tools: DuckDuckGo / Brave web search, URL fetch with HTML-to-text, sandboxed file read/write, and a precedence-aware calculator.
+- MCP stdio JSON-RPC 2.0 client with `initialize`, `tools/list`, `tools/call`, multi-server fan-out, and routing by tool name.
+- Settings persistence to `~/.clowd/settings.json` (atomic write + corrupt-file backup), MCP server registry, tool toggles, privacy switches.
+- Bundle metadata, signing entitlement scaffolding, and `dmg` / `msi` / `nsis` / `appimage` / `deb` targets in `tauri.conf.json`.
+- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue/PR templates, brand logo.
+- User-facing mkdocs-material documentation site at `documentation/`.
+- GitHub Actions workflows for CI (matrix build + clippy + tests + frontend typecheck) and release (signed Tauri bundles + GitHub Release).
+
+### Changed
+- README rewritten with badges, tagline, screenshots, install table, editor-integration snippet, and roadmap.
+- Workspace version bumped to `0.2.0`; product name → `Clowd`.
+
+### Fixed
+- Streaming SSE chunks now emit a leading role delta and trailing `finish_reason: "stop"` chunk before `[DONE]`, matching what OpenAI clients expect.
+
+## [0.1.0] — 2026-04
+
+Internal preview. Tauri shell, chat token-streaming pipeline, RAG ingestion, document management, model catalog, system tray.

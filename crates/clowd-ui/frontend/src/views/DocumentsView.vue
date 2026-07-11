@@ -2,9 +2,12 @@
 import { onMounted, ref } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useDocumentsStore } from '@/stores/documents'
+import { useToastStore } from '@/stores/toast'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import SkeletonLoader from '@/components/ui/SkeletonLoader.vue'
 
 const documentsStore = useDocumentsStore()
+const toastStore = useToastStore()
 
 const confirmDeleteOpen = ref(false)
 const pendingDeleteId = ref<string | null>(null)
@@ -24,7 +27,20 @@ async function handleAddDocument() {
   })
 
   if (selected) {
-    await documentsStore.addDocument(selected as string)
+    try {
+      await documentsStore.addDocument(selected as string)
+    } catch {
+      // Store already surfaces its own error toast; guard against the re-thrown
+      // rejection becoming an unhandled promise rejection.
+    }
+  }
+}
+
+async function handleViewDocument(id: string) {
+  try {
+    await documentsStore.viewDocument(id)
+  } catch {
+    toastStore.error('Failed to open document')
   }
 }
 
@@ -168,7 +184,12 @@ function cancelDelete() {
       </div>
 
       <div v-else>
-        <TransitionGroup name="list" tag="div" class="grid gap-3">
+        <!-- Skeletons while the initial document list is loading -->
+        <div v-if="documentsStore.isLoading && documentsStore.documents.length === 0" class="grid gap-3">
+          <SkeletonLoader variant="card" v-for="i in 3" :key="i" />
+        </div>
+
+        <TransitionGroup v-else name="list" tag="div" class="grid gap-3">
           <div
             v-for="doc in documentsStore.documents"
             :key="doc.id"
@@ -190,7 +211,7 @@ function cancelDelete() {
             <div class="flex items-center gap-2">
               <button
                 class="btn-ghost text-sm btn-press"
-                @click="documentsStore.viewDocument(doc.id)"
+                @click="handleViewDocument(doc.id)"
               >
                 View
               </button>

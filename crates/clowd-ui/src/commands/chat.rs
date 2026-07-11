@@ -212,6 +212,14 @@ pub async fn send_message(
         }
     }
 
+    // Tool schema: render the system-prompt prelude listing every available
+    // tool. Prepended to the prompt so the model sees it on every turn.
+    let tool_prelude = state.tools.read().await.render_system_prompt();
+    if let Some(prelude) = &tool_prelude {
+        prompt = format!("{}\n\n{}", prelude, prompt);
+    }
+    let max_tool_turns = state.settings.read().await.tools.max_tool_turns.max(1) as usize;
+
     // Reset stop flag
     *state.stop_generation.write().await = false;
 
@@ -219,104 +227,153 @@ pub async fn send_message(
     let engine = state.engine.clone();
     let storage = state.storage.clone();
     let stop_flag = state.stop_generation.clone();
+    let tools = state.tools.clone();
     let window_clone = window.clone();
     let session_id_clone = session_id.clone();
 
-    // Spawn generation task
+    // Spawn generation task with tool-call loop
     tokio::spawn(async move {
-        let mut full_response = String::new();
-        let mut token_count = 0;
+        let mut combined_response = String::new();
+        let mut working_prompt = prompt;
 
-        tracing::info!("Starting generation for message_id: {}", assistant_position);
+        for turn in 0..max_tool_turns {
+            let mut turn_text = String::new();
+            let mut token_count = 0;
 
-        // Get the stream from the engine
-        let engine_guard = engine.read().await;
-        match engine_guard.generate_chat_streaming(&prompt, max_tokens).await {
-            Ok(mut rx) => {
-                tracing::info!("Got streaming receiver, waiting for tokens...");
+            tracing::info!(
+                "Generation turn {}/{} for message {}",
+                turn + 1,
+                max_tool_turns,
+                assistant_position
+            );
 
-                while let Some(chat_token) = rx.recv().await {
-                    // Check stop flag
-                    if *stop_flag.read().await {
-                        tracing::info!("Generation stopped by user");
-                        break;
-                    }
+            let engine_guard = engine.read().await;
+            let stream_result = engine_guard
+                .generate_chat_streaming(&working_prompt, max_tokens)
+                .await;
 
-                    // Check for error messages from the inference engine
-                    if chat_token.is_done && chat_token.text.starts_with("Error") {
-                        tracing::error!("Generation error: {}", chat_token.text);
-                        full_response = chat_token.text.clone();
-                        // Emit the error as a token so the user can see it
+            match stream_result {
+                Ok(mut rx) => {
+                    while let Some(chat_token) = rx.recv().await {
+                        if *stop_flag.read().await {
+                            tracing::info!("Generation stopped by user");
+                            break;
+                        }
+                        if chat_token.is_done && chat_token.text.starts_with("Error") {
+                            tracing::error!("Generation error: {}", chat_token.text);
+                            let _ = window_clone.emit("chat:token", TokenEvent {
+                                message_id: assistant_position,
+                                token: chat_token.text.clone(),
+                                is_done: false,
+                            });
+                            turn_text.push_str(&chat_token.text);
+                            break;
+                        }
+                        if chat_token.is_done {
+                            break;
+                        }
+
+                        token_count += 1;
+                        turn_text.push_str(&chat_token.text);
+
                         let _ = window_clone.emit("chat:token", TokenEvent {
                             message_id: assistant_position,
                             token: chat_token.text,
                             is_done: false,
                         });
-                        break;
                     }
-
-                    if chat_token.is_done {
-                        tracing::info!("Generation complete, {} tokens generated", token_count);
-                        break;
-                    }
-
-                    token_count += 1;
-                    full_response.push_str(&chat_token.text);
-
-                    // Log every token for debugging
-                    tracing::info!("Token {}: '{}' (emitting to frontend)", token_count, chat_token.text);
-
-                    // Emit token event
-                    let emit_result = window_clone.emit("chat:token", TokenEvent {
-                        message_id: assistant_position,
-                        token: chat_token.text,
-                        is_done: false,
-                    });
-                    match &emit_result {
-                        Ok(_) => tracing::info!("Token {} emitted successfully", token_count),
-                        Err(e) => tracing::error!("Failed to emit token {}: {}", token_count, e),
-                    }
+                    drop(engine_guard);
                 }
-
-                // If no tokens were generated, it's likely a model error
-                if token_count == 0 && full_response.is_empty() {
-                    full_response = "Model failed to generate response. Try reloading the model or using a different model.".to_string();
-                    let _ = window_clone.emit("chat:token", TokenEvent {
-                        message_id: assistant_position,
-                        token: full_response.clone(),
-                        is_done: false,
-                    });
+                Err(e) => {
+                    tracing::error!("Failed to start generation: {}", e);
+                    let _ = window_clone.emit("chat:error", serde_json::json!({
+                        "messageId": assistant_position,
+                        "error": e.to_string()
+                    }));
+                    return;
                 }
+            }
 
-                tracing::info!("Generation finished, storing message ({} chars)", full_response.len());
-
-                // Store assistant message
-                let assistant_msg = StoredMessage::new(
-                    session_id_clone,
-                    "assistant",
-                    full_response,
-                    assistant_position,
-                );
-                if let Err(e) = storage.append_message(&assistant_msg) {
-                    tracing::error!("Failed to store message: {}", e);
-                }
-
-                // Emit done event
-                if let Err(e) = window_clone.emit("chat:token", TokenEvent {
+            // No tokens at all → model error; bail without loop
+            if token_count == 0 && turn_text.is_empty() {
+                turn_text = "Model failed to generate response. Try reloading the model or using a different model.".to_string();
+                let _ = window_clone.emit("chat:token", TokenEvent {
                     message_id: assistant_position,
-                    token: String::new(),
-                    is_done: true,
-                }) {
-                    tracing::warn!("Failed to emit done event: {}", e);
-                }
+                    token: turn_text.clone(),
+                    is_done: false,
+                });
             }
-            Err(e) => {
-                tracing::error!("Failed to start generation: {}", e);
-                let _ = window_clone.emit("chat:error", serde_json::json!({
+
+            combined_response.push_str(&turn_text);
+
+            // Parse for tool calls
+            let calls = clowd_tools::parse_tool_calls(&turn_text);
+            if calls.is_empty() {
+                break;
+            }
+            tracing::info!("Parsed {} tool call(s) on turn {}", calls.len(), turn + 1);
+
+            // Execute each call and append results to the prompt for the next turn.
+            let tools_guard = tools.read().await;
+            let mut next_prompt_segment = String::new();
+            for call in calls {
+                let _ = window_clone.emit("chat:tool-call", serde_json::json!({
                     "messageId": assistant_position,
-                    "error": e.to_string()
+                    "name": call.name,
+                    "arguments": call.arguments,
                 }));
+                let result = tools_guard
+                    .call(&call.name, call.arguments.clone())
+                    .await;
+                let (ok, content) = match result {
+                    Ok(r) => (
+                        r.success,
+                        if r.success { r.content } else { r.error.unwrap_or_default() },
+                    ),
+                    Err(e) => (false, e.to_string()),
+                };
+                let _ = window_clone.emit("chat:tool-result", serde_json::json!({
+                    "messageId": assistant_position,
+                    "name": call.name,
+                    "ok": ok,
+                    "content": content.clone(),
+                }));
+                next_prompt_segment.push_str(&format!(
+                    "\n<tool_result name=\"{}\">{}</tool_result>\n",
+                    call.name, content
+                ));
             }
+            drop(tools_guard);
+
+            // Build the prompt for the next turn: previous prompt + model's
+            // turn output + the tool results + a nudge to continue.
+            working_prompt = format!(
+                "{}\n{}\n{}\nPlease continue your response using the tool result(s) above.\n",
+                working_prompt, turn_text, next_prompt_segment
+            );
+        }
+
+        tracing::info!(
+            "Generation finished, storing message ({} chars)",
+            combined_response.len()
+        );
+
+        let assistant_msg = StoredMessage::new(
+            session_id_clone,
+            "assistant",
+            combined_response,
+            assistant_position,
+        );
+        if let Err(e) = storage.append_message(&assistant_msg) {
+            tracing::error!("Failed to store message: {}", e);
+        }
+
+        if let Err(e) = window_clone.emit("chat:token", TokenEvent {
+            message_id: assistant_position,
+            token: String::new(),
+            is_done: true,
+        }) {
+            tracing::warn!("Failed to emit done event: {}", e);
         }
     });
 

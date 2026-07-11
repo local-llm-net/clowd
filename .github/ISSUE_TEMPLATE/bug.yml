@@ -1,0 +1,78 @@
+name: Bug report
+description: Something broke or behaved unexpectedly.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please include enough detail for us to reproduce.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear, concise description.
+      placeholder: "When I pull a model, ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Clowd
+        2. Click "..."
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Clowd version
+      placeholder: "0.2.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows 10/11
+        - Linux (Debian/Ubuntu)
+        - Linux (other)
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Model in use (if relevant)
+      placeholder: "llama-3.2-3b @ Q4_K_M"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Output from running with `RUST_LOG=clowd=debug` if reproducible.
+      render: shell
+
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Confirmations
+      options:
+        - label: I searched existing issues.
+          required: true

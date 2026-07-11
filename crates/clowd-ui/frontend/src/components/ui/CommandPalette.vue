@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
 import { useCodingStore } from '@/stores/coding'
 import { useSettingsStore } from '@/stores/settings'
+import { useDocumentsStore } from '@/stores/documents'
+import { useToastStore } from '@/stores/toast'
 import { open } from '@tauri-apps/plugin-dialog'
 
 const props = defineProps<{ open: boolean }>()
@@ -13,6 +15,8 @@ const router = useRouter()
 const chatStore = useChatStore()
 const codingStore = useCodingStore()
 const settingsStore = useSettingsStore()
+const documentsStore = useDocumentsStore()
+const toastStore = useToastStore()
 
 const searchInput = ref('')
 const activeIndex = ref(0)
@@ -39,12 +43,28 @@ const commands: Command[] = [
   { id: 'act-new-chat', label: 'New Conversation', category: 'Actions', icon: 'M12 4v16m8-8H4', action: () => { router.push('/chat'); chatStore.createSession() } },
   { id: 'act-add-doc', label: 'Add Document', category: 'Actions', icon: 'M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', action: async () => {
     const selected = await open({ multiple: false, filters: [{ name: 'Documents', extensions: ['pdf', 'txt', 'md', 'docx', 'doc', 'html', 'htm'] }] })
-    if (selected) { router.push('/documents') }
+    if (selected) {
+      router.push('/documents')
+      try {
+        await documentsStore.addDocument(selected as string)
+      } catch {
+        toastStore.error('Failed to add document')
+      }
+    }
   }},
-  { id: 'act-start-server', label: 'Start API Server', category: 'Actions', icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2', action: () => { if (!codingStore.isServerRunning) codingStore.startApiServer() } },
-  { id: 'act-stop-server', label: 'Stop API Server', category: 'Actions', icon: 'M21 12a9 9 0 11-18 0 9 9 0 0118 0z', action: () => { if (codingStore.isServerRunning) codingStore.stopApiServer() } },
+  { id: 'act-start-server', label: 'Start API Server', category: 'Actions', icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2', action: () => {
+    if (codingStore.isServerRunning) { toastStore.info('API server is already running'); return }
+    codingStore.startApiServer()
+  } },
+  { id: 'act-stop-server', label: 'Stop API Server', category: 'Actions', icon: 'M21 12a9 9 0 11-18 0 9 9 0 0118 0z', action: () => {
+    if (!codingStore.isServerRunning) { toastStore.info('API server is not running'); return }
+    codingStore.stopApiServer()
+  } },
   { id: 'act-load-model', label: 'Load Model', category: 'Actions', icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4', action: () => router.push('/models') },
-  { id: 'act-save-settings', label: 'Save Settings', category: 'Actions', icon: 'M5 13l4 4L19 7', action: () => settingsStore.saveSettings() },
+  { id: 'act-save-settings', label: 'Save Settings', category: 'Actions', icon: 'M5 13l4 4L19 7', action: () => {
+    if (!settingsStore.hasUnsavedChanges) { toastStore.info('No unsaved changes'); return }
+    settingsStore.saveSettings()
+  } },
 
   // Quick Settings
   { id: 'qs-smart-search', label: 'Toggle Smart Search', category: 'Quick Settings', icon: 'M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z', action: () => chatStore.toggleRag() },

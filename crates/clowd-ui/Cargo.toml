@@ -31,6 +31,7 @@ tauri-plugin-notification.workspace = true
 tokio.workspace = true
 async-stream.workspace = true
 tokio-stream.workspace = true
+async-trait = "0.1"
 
 # Serialization
 serde.workspace = true
@@ -58,7 +59,6 @@ futures = "0.3"
 # Utilities
 dirs = "5"
 walkdir = "2"
-mimalloc = "0.1"
 uuid.workspace = true
 rusqlite.workspace = true
 

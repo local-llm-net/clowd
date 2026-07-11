@@ -1,15 +1,185 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
+import { invoke } from '@tauri-apps/api/core'
 import { useChatStore } from '@/stores/chat'
+import { useToolsStore } from '@/stores/tools'
+import { useToastStore } from '@/stores/toast'
+import { useAutoScroll } from '@/composables/useAutoScroll'
+import { useRecorder } from '@/composables/useRecorder'
+import MessageBubble from '@/components/MessageBubble.vue'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import type { Attachment } from '@/types'
 
 const chatStore = useChatStore()
+const toolsStore = useToolsStore()
+const toastStore = useToastStore()
+const recorder = useRecorder()
+const whisperAvailable = ref(false)
+const isTranscribing = ref(false)
+const messagesContainer = ref<HTMLElement | null>(null)
+const inputEl = ref<HTMLTextAreaElement | null>(null)
+
+// Session delete/rename UI state
+const confirmDeleteOpen = ref(false)
+const pendingDeleteId = ref<string | null>(null)
+const editingSessionId = ref<string | null>(null)
+const editingTitle = ref('')
+
+function requestDeleteSession(id: string) {
+  pendingDeleteId.value = id
+  confirmDeleteOpen.value = true
+}
+
+async function confirmDeleteSession() {
+  if (pendingDeleteId.value) {
+    try {
+      await chatStore.deleteSession(pendingDeleteId.value)
+    } catch {
+      toastStore.error('Failed to delete conversation')
+    }
+  }
+  confirmDeleteOpen.value = false
+  pendingDeleteId.value = null
+}
+
+function cancelDeleteSession() {
+  confirmDeleteOpen.value = false
+  pendingDeleteId.value = null
+}
+
+function startRename(id: string, currentTitle: string) {
+  editingSessionId.value = id
+  editingTitle.value = currentTitle
+}
+
+async function commitRename(id: string) {
+  const title = editingTitle.value.trim()
+  editingSessionId.value = null
+  const session = chatStore.sessions.find((s) => s.id === id)
+  if (!title || (session && session.title === title)) return
+  try {
+    await chatStore.renameSession(id, title)
+  } catch {
+    toastStore.error('Failed to rename conversation')
+  }
+}
+
+function cancelRename() {
+  editingSessionId.value = null
+}
+
+// Auto-focus + select the rename input when it mounts.
+const vFocus = {
+  mounted(el: HTMLInputElement) {
+    el.focus()
+    el.select()
+  },
+}
+
+const { isAtBottom, scrollToBottom, maybeStick, attach, detach } =
+  useAutoScroll(messagesContainer, 100)
 
 onMounted(async () => {
   await chatStore.loadSessions()
   await chatStore.setupListeners()
+  await toolsStore.refresh()
+  try {
+    whisperAvailable.value = await invoke<boolean>('has_whisper_model')
+  } catch {
+    whisperAvailable.value = false
+  }
+  attach()
 })
+
+// Push-to-talk state: if the button is released before recorder.start()
+// resolves, `stopRequested` makes the pending start stop immediately so the
+// mic never gets stuck open.
+const isStartingRecording = ref(false)
+const stopRequested = ref(false)
+
+async function startRecording() {
+  if (isStartingRecording.value || recorder.isRecording.value) return
+  isStartingRecording.value = true
+  stopRequested.value = false
+  try {
+    await recorder.start()
+    window.addEventListener('pointerup', onGlobalPointerUp)
+    // If release happened during startup, stop now.
+    if (stopRequested.value) {
+      await stopRecordingAndTranscribe()
+    }
+  } catch (e) {
+    toastStore.error(`Mic error: ${e}`)
+  } finally {
+    isStartingRecording.value = false
+  }
+}
+
+function onGlobalPointerUp() {
+  void stopRecordingAndTranscribe()
+}
+
+function requestStopRecording() {
+  // Called on button mouseup/leave. Defer to the pending start if still spinning up.
+  if (isStartingRecording.value) {
+    stopRequested.value = true
+    return
+  }
+  void stopRecordingAndTranscribe()
+}
+
+async function stopRecordingAndTranscribe() {
+  window.removeEventListener('pointerup', onGlobalPointerUp)
+  if (!recorder.isRecording.value) return
+  isTranscribing.value = true
+  try {
+    const blob = await recorder.stop()
+    if (!blob || blob.size === 0) {
+      isTranscribing.value = false
+      return
+    }
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    const result = await invoke<{ text: string }>('transcribe_audio_blob', {
+      bytes: Array.from(bytes),
+      language: null,
+    })
+    if (result.text) {
+      chatStore.inputText = chatStore.inputText
+        ? `${chatStore.inputText} ${result.text}`
+        : result.text
+    }
+  } catch (e) {
+    toastStore.error(`Transcription failed: ${e}`)
+  } finally {
+    isTranscribing.value = false
+  }
+}
+
+onBeforeUnmount(() => {
+  detach()
+  chatStore.teardownListeners()
+  window.removeEventListener('pointerup', onGlobalPointerUp)
+})
+
+// Stick to bottom whenever streaming content lands.
+watch(
+  () => [chatStore.messages.length, chatStore.messages.at(-1)?.content],
+  async () => {
+    await nextTick()
+    maybeStick()
+  },
+  { flush: 'post' }
+)
+
+// Snap-to-bottom when switching sessions.
+watch(
+  () => chatStore.currentSessionId,
+  async () => {
+    await nextTick()
+    scrollToBottom('auto')
+  }
+)
 
 async function openFilePicker() {
   try {
@@ -18,22 +188,16 @@ async function openFilePicker() {
       filters: [
         {
           name: 'Documents & Images',
-          extensions: ['pdf', 'txt', 'md', 'png', 'jpg', 'jpeg', 'gif', 'webp']
-        }
-      ]
+          extensions: ['pdf', 'txt', 'md', 'png', 'jpg', 'jpeg', 'gif', 'webp'],
+        },
+      ],
     })
-
     if (selected) {
       const files = Array.isArray(selected) ? selected : [selected]
       for (const filePath of files) {
         const name = filePath.split('/').pop() || filePath.split('\\').pop() || 'file'
         const ext = name.split('.').pop()?.toLowerCase() || ''
-        const attachment: Attachment = {
-          path: filePath,
-          name,
-          size: 'N/A',
-          format: ext
-        }
+        const attachment: Attachment = { path: filePath, name, size: 'N/A', format: ext }
         chatStore.addAttachment(attachment)
       }
     }
@@ -43,10 +207,7 @@ async function openFilePicker() {
 }
 
 function formatAttachmentName(name: string): string {
-  if (name.length > 20) {
-    return name.substring(0, 17) + '...'
-  }
-  return name
+  return name.length > 20 ? name.substring(0, 17) + '...' : name
 }
 
 function getAttachmentIcon(format: string): string {
@@ -56,16 +217,65 @@ function getAttachmentIcon(format: string): string {
   }
   return 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'
 }
+
+async function handleSend() {
+  await chatStore.sendMessage()
+  await nextTick()
+  inputEl.value?.focus()
+}
+
+const PROMPT_STARTERS: { title: string; subtitle: string; prompt: string }[] = [
+  {
+    title: 'Summarize a document',
+    subtitle: 'Paste or attach text; get a concise digest.',
+    prompt: 'Summarize the following text in 5 bullet points:\n\n',
+  },
+  {
+    title: 'Explain code',
+    subtitle: 'Walk through a function or file.',
+    prompt: 'Explain what this code does, step by step:\n\n```\n\n```',
+  },
+  {
+    title: 'Draft a reply',
+    subtitle: 'Write a thoughtful response.',
+    prompt: 'Draft a polite, concise reply to this message:\n\n',
+  },
+  {
+    title: 'Brainstorm',
+    subtitle: 'Generate ideas around a topic.',
+    prompt: 'Brainstorm 10 distinct ideas for: ',
+  },
+]
+
+async function usePromptStarter(prompt: string) {
+  if (!chatStore.currentSessionId) {
+    await chatStore.createSession()
+  }
+  chatStore.inputText = prompt
+  await nextTick()
+  inputEl.value?.focus()
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault()
+    void handleSend()
+  } else if (e.key === 'Escape' && chatStore.isGenerating) {
+    e.preventDefault()
+    chatStore.stopGeneration()
+  }
+}
 </script>
 
 <template>
   <div class="flex h-full">
     <!-- Sessions Sidebar -->
-    <div class="w-[200px] border-r border-border flex flex-col">
+    <div class="w-[220px] border-r border-border flex flex-col">
       <div class="p-3 border-b border-border flex items-center justify-between">
         <span class="text-sm font-medium">History</span>
         <button
           class="btn-icon text-accent btn-press"
+          title="New conversation"
           @click="chatStore.createSession"
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -76,66 +286,122 @@ function getAttachmentIcon(format: string): string {
 
       <div class="flex-1 overflow-y-auto p-2 space-y-1">
         <TransitionGroup name="list">
-          <button
+          <div
             v-for="session in chatStore.sessions"
             :key="session.id"
-            class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors"
-            :class="session.isActive ? 'bg-bg-tertiary text-text-primary' : 'text-text-secondary hover:bg-bg-tertiary/50'"
+            class="group relative w-full rounded-lg text-sm transition-colors cursor-pointer"
+            :class="
+              session.isActive
+                ? 'bg-bg-tertiary text-text-primary'
+                : 'text-text-secondary hover:bg-bg-tertiary/50'
+            "
             @click="chatStore.selectSession(session.id)"
           >
-            <div class="truncate">{{ session.title }}</div>
-            <div class="text-xxs text-text-secondary/60 mt-0.5">{{ session.updatedAt }}</div>
-          </button>
+            <div class="px-3 py-2 pr-8">
+              <input
+                v-if="editingSessionId === session.id"
+                v-model="editingTitle"
+                class="w-full bg-transparent border-b border-accent outline-none text-text-primary"
+                @click.stop
+                @keydown.enter.prevent="commitRename(session.id)"
+                @keydown.esc.prevent="cancelRename"
+                @blur="commitRename(session.id)"
+                v-focus
+              />
+              <div
+                v-else
+                class="truncate"
+                @dblclick.stop="startRename(session.id, session.title)"
+                title="Double-click to rename"
+              >
+                {{ session.title }}
+              </div>
+              <div class="text-xxs text-text-secondary/60 mt-0.5">{{ session.updatedAt }}</div>
+            </div>
+            <button
+              v-if="editingSessionId !== session.id"
+              class="absolute top-1.5 right-1.5 p-1 rounded opacity-0 group-hover:opacity-100 text-text-secondary hover:text-error transition-all"
+              title="Delete conversation"
+              @click.stop="requestDeleteSession(session.id)"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
         </TransitionGroup>
 
-        <div v-if="chatStore.sessions.length === 0" class="text-center text-text-secondary/50 text-sm py-8">
+        <div
+          v-if="chatStore.sessions.length === 0"
+          class="text-center text-text-secondary/50 text-sm py-8"
+        >
           No conversations yet
         </div>
       </div>
     </div>
 
     <!-- Chat Area -->
-    <div class="flex-1 flex flex-col">
+    <div class="flex-1 flex flex-col relative">
       <!-- Messages -->
-      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+      <div
+        ref="messagesContainer"
+        class="flex-1 overflow-y-auto px-4 pt-4 pb-2 space-y-4 scroll-smooth"
+      >
         <template v-if="chatStore.hasActiveSession">
-          <TransitionGroup name="message">
-            <div
-              v-for="message in chatStore.messages"
-              :key="message.id"
-              class="max-w-[80%]"
-              :class="message.role === 'user' ? 'ml-auto' : ''"
-            >
-              <div
-                class="rounded-lg p-3 selectable"
-                :class="message.role === 'user' ? 'bg-accent text-white' : 'bg-bg-secondary'"
-              >
-                <div class="whitespace-pre-wrap">{{ message.content }}</div>
-                <div v-if="message.isStreaming" class="mt-2 flex items-center gap-2">
-                  <div class="w-2 h-2 bg-accent rounded-full animate-pulse"></div>
-                  <span class="text-xs text-text-secondary">Generating...</span>
-                </div>
-              </div>
+          <MessageBubble
+            v-for="message in chatStore.messages"
+            :key="message.id"
+            :message="message"
+          />
+          <div v-if="chatStore.messages.length === 0" class="pt-6">
+            <div class="text-center text-text-secondary text-sm mb-4">
+              Pick a starter, or type your own message below.
             </div>
-          </TransitionGroup>
+            <div class="grid grid-cols-2 gap-2 max-w-2xl mx-auto">
+              <button
+                v-for="s in PROMPT_STARTERS"
+                :key="s.title"
+                class="text-left p-3 rounded-xl border border-border bg-bg-secondary/40 hover:bg-bg-tertiary/60 transition-colors"
+                @click="usePromptStarter(s.prompt)"
+              >
+                <div class="text-sm font-medium text-text-primary">{{ s.title }}</div>
+                <div class="text-xs text-text-secondary mt-0.5">{{ s.subtitle }}</div>
+              </button>
+            </div>
+          </div>
         </template>
 
-        <div v-else class="flex flex-col items-center justify-center h-full text-text-secondary animate-fadeIn">
+        <div
+          v-else
+          class="flex flex-col items-center justify-center h-full text-text-secondary animate-fadeIn"
+        >
           <div class="w-16 h-16 mb-4 rounded-2xl bg-accent/10 flex items-center justify-center">
             <svg class="w-8 h-8 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
             </svg>
           </div>
           <h2 class="text-lg font-semibold text-text-primary mb-1">Start a Conversation</h2>
-          <p class="text-sm mb-4">Ask questions, get help, or just chat with your AI assistant</p>
+          <p class="text-sm mb-4">Ask questions, get help, or just chat with your local model.</p>
           <button class="btn-primary btn-press text-sm" @click="chatStore.createSession">
             New Conversation
           </button>
         </div>
       </div>
 
+      <!-- Jump-to-bottom pill -->
+      <button
+        v-if="chatStore.hasActiveSession && !isAtBottom"
+        class="absolute bottom-[120px] right-6 px-3 py-1.5 rounded-full bg-bg-tertiary/90 backdrop-blur border border-border text-xs text-text-primary shadow-lg flex items-center gap-1.5 hover:bg-bg-tertiary"
+        @click="scrollToBottom('smooth')"
+      >
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+        </svg>
+        Jump to latest
+      </button>
+
       <!-- Input Area -->
-      <div class="p-4 border-t border-border">
+      <div class="p-4 border-t border-border bg-bg-primary/40">
         <!-- Attachment Preview -->
         <div v-if="chatStore.pendingAttachments.length > 0" class="flex flex-wrap gap-2 mb-3">
           <div
@@ -158,22 +424,51 @@ function getAttachmentIcon(format: string): string {
           </div>
         </div>
 
-        <div class="flex items-center gap-2 mb-2">
+        <div class="flex items-center gap-2 mb-2 min-h-[20px]">
           <button
             class="px-2 py-1 text-xs rounded btn-press"
-            :class="chatStore.ragEnabled ? 'bg-accent text-white' : 'bg-bg-tertiary text-text-secondary'"
+            :class="
+              chatStore.ragEnabled
+                ? 'bg-accent text-white'
+                : 'bg-bg-tertiary text-text-secondary'
+            "
             @click="chatStore.toggleRag"
           >
             Smart Search {{ chatStore.ragEnabled ? 'ON' : 'OFF' }}
           </button>
-          <span v-if="chatStore.isGenerating" class="text-xs text-text-secondary flex items-center gap-1.5">
+          <span
+            v-if="toolsStore.hasAny"
+            class="px-2 py-1 text-xs rounded bg-bg-tertiary text-text-secondary flex items-center gap-1"
+            :title="toolsStore.tools.map((t) => t.name).join(', ')"
+          >
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M14.7 6.3a4 4 0 015.7 5.7l-1.4 1.4-5.7-5.7L14.7 6.3zM3 21l4-1 11-11-3-3-11 11-1 4z" />
+            </svg>
+            {{ toolsStore.count }} {{ toolsStore.count === 1 ? 'tool' : 'tools' }}
+          </span>
+          <button
+            v-if="chatStore.messages.some(m => m.role === 'assistant')"
+            class="px-2 py-1 text-xs rounded btn-press bg-bg-tertiary text-text-secondary hover:text-text-primary"
+            :disabled="chatStore.isGenerating"
+            @click="chatStore.regenerateLast"
+            title="Regenerate the last assistant response"
+          >
+            Regenerate
+          </button>
+          <span
+            v-if="chatStore.isGenerating"
+            class="text-xs text-text-secondary flex items-center gap-1.5 ml-auto"
+          >
             <span class="w-1.5 h-1.5 bg-accent rounded-full animate-pulse"></span>
-            Generating...
+            Generating
+            <span v-if="chatStore.tokensPerSecond > 0" class="font-mono text-text-secondary/80">
+              · {{ chatStore.tokensPerSecond.toFixed(1) }} tok/s
+            </span>
+            <span class="text-text-secondary/60">· Esc to stop</span>
           </span>
         </div>
 
-        <div class="flex gap-2">
-          <!-- Attachment Button -->
+        <div class="flex gap-2 items-end">
           <button
             class="btn-icon text-text-secondary hover:text-accent btn-press"
             :disabled="!chatStore.hasActiveSession || chatStore.isGenerating"
@@ -184,18 +479,35 @@ function getAttachmentIcon(format: string): string {
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
             </svg>
           </button>
-          <input
+          <button
+            v-if="whisperAvailable"
+            class="btn-icon btn-press transition-colors"
+            :class="recorder.isRecording.value ? 'text-error animate-pulse' : 'text-text-secondary hover:text-accent'"
+            :disabled="!chatStore.hasActiveSession || chatStore.isGenerating || isTranscribing"
+            :title="recorder.isRecording.value ? 'Release to transcribe' : 'Hold to record (Whisper)'"
+            @mousedown.prevent="startRecording"
+            @mouseup.prevent="requestStopRecording"
+            @mouseleave="(recorder.isRecording.value || isStartingRecording) && requestStopRecording()"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M19 11a7 7 0 11-14 0M12 18.5V21m-4 0h8M12 2a3 3 0 00-3 3v6a3 3 0 006 0V5a3 3 0 00-3-3z" />
+            </svg>
+          </button>
+          <textarea
+            ref="inputEl"
             v-model="chatStore.inputText"
-            type="text"
-            class="input flex-1"
-            placeholder="Type a message..."
+            rows="1"
+            class="input flex-1 resize-none min-h-[40px] max-h-[200px] py-2"
+            placeholder="Type a message — Enter to send, Shift+Enter for newline"
             :disabled="!chatStore.hasActiveSession || chatStore.isGenerating"
-            @keyup.enter="chatStore.sendMessage"
+            @keydown="onKeydown"
           />
           <button
             v-if="chatStore.isGenerating"
             class="btn-secondary btn-press"
             @click="chatStore.stopGeneration"
+            title="Stop (Esc)"
           >
             Stop
           </button>
@@ -203,12 +515,23 @@ function getAttachmentIcon(format: string): string {
             v-else
             class="btn-primary btn-press"
             :disabled="!chatStore.hasActiveSession || !chatStore.inputText.trim()"
-            @click="chatStore.sendMessage"
+            @click="handleSend"
           >
             Send
           </button>
         </div>
       </div>
     </div>
+
+    <!-- Confirm Delete Session Dialog -->
+    <ConfirmDialog
+      :open="confirmDeleteOpen"
+      title="Delete Conversation"
+      message="Are you sure you want to delete this conversation? This action cannot be undone."
+      confirm-label="Delete"
+      :danger="true"
+      @confirm="confirmDeleteSession"
+      @cancel="cancelDeleteSession"
+    />
   </div>
 </template>

@@ -1,9 +1,16 @@
 {
   "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-cli/config.schema.json",
-  "productName": "clowd",
-  "version": "0.1.0",
+  "productName": "Clowd",
+  "version": "0.2.0",
   "identifier": "com.clowd.app",
-  "plugins": {},
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/clowd-app/clowd/releases/latest/download/latest.json"
+      ],
+      "pubkey": ""
+    }
+  },
   "build": {
     "frontendDist": "frontend/dist",
     "devUrl": "http://localhost:5173",
@@ -18,14 +25,17 @@
     },
     "windows": [
       {
-        "title": "clowd",
-        "width": 1100,
-        "height": 700,
+        "title": "Clowd",
+        "width": 1280,
+        "height": 800,
         "resizable": true,
         "fullscreen": false,
         "center": true,
-        "minWidth": 800,
-        "minHeight": 500
+        "minWidth": 900,
+        "minHeight": 600,
+        "decorations": true,
+        "transparent": false,
+        "shadow": true
       }
     ],
     "security": {
@@ -34,11 +44,45 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["dmg", "app", "msi", "nsis", "appimage", "deb"],
+    "publisher": "Clowd Contributors",
+    "copyright": "Copyright © 2026 Clowd Contributors. Released under the MIT License.",
+    "shortDescription": "Run local LLMs on your laptop. Privately. Fast. Beautifully.",
+    "longDescription": "Clowd is a CPU-first desktop runtime for small language models. Chat with local models, ingest documents for RAG, expose an OpenAI-compatible API for Cursor and Continue, transcribe audio with Whisper, and extend with MCP tool servers — all fully offline by default.",
+    "category": "DeveloperTool",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
-      "icons/128x128@2x.png"
-    ]
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "exceptionDomain": "",
+      "signingIdentity": null,
+      "providerShortName": null,
+      "entitlements": null
+    },
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com",
+      "wix": {
+        "language": ["en-US"]
+      },
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "installMode": "perMachine"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"]
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
   }
 }

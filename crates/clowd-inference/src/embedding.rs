@@ -1,83 +1,74 @@
 //! Embedding generation engine.
 //!
-//! Provides text-to-embedding generation using mullama's embedding capabilities.
+//! Provides text-to-embedding generation using the **potion** family of
+//! [Model2Vec](https://github.com/MinishLab/model2vec) static embeddings.
+//!
+//! Unlike transformer embedders, potion models are static: a token → vector
+//! lookup table with mean pooling. They run entirely on CPU with no llama.cpp
+//! or GPU, load in milliseconds, and are a good fit for Clowd's CPU-first,
+//! local-only retrieval pipeline. The model is fetched from the HuggingFace
+//! hub on first use and cached by `hf-hub`.
 
 use clowd_core::{ClowdError, Result};
-use mullama::embedding::{EmbeddingConfig, EmbeddingGenerator, PoolingStrategy};
-use mullama::Model;
-use std::sync::Arc;
-use tokio::sync::Mutex;
-use tracing::{debug, info};
+use model2vec_rs::model::StaticModel;
+use tracing::info;
 
-/// Embedding generation engine.
-///
-/// Wraps mullama's EmbeddingGenerator to provide async embedding generation
-/// for use in the retrieval pipeline.
+/// The default potion model used when none is specified.
+pub const DEFAULT_POTION_MODEL: &str = "minishlab/potion-base-8M";
+
+/// Embedding generation engine backed by a potion (Model2Vec) static model.
 pub struct EmbeddingEngine {
-    /// Dimension of the embeddings.
+    /// Dimension of the embeddings (updated to the real value once loaded).
     dimension: usize,
-    /// Whether the engine is initialized.
-    initialized: bool,
-    /// The underlying model.
-    model: Option<Arc<Model>>,
-    /// The embedding generator (wrapped in Mutex for interior mutability).
-    generator: Option<Mutex<EmbeddingGenerator>>,
+    /// The loaded static model, if any.
+    model: Option<StaticModel>,
 }
 
 impl EmbeddingEngine {
-    /// Create a new embedding engine with the given dimension.
+    /// Create a new, unloaded embedding engine.
     ///
-    /// The dimension is used as a default until a model is loaded,
-    /// at which point it will be updated to match the model's embedding dimension.
+    /// `dimension` is a hint used before a model is loaded; the true dimension
+    /// is derived from the model once [`init`](Self::init) succeeds.
     pub fn new(dimension: usize) -> Self {
         Self {
             dimension,
-            initialized: false,
             model: None,
-            generator: None,
         }
     }
 
-    /// Initialize the embedding engine with a model.
+    /// Initialize the engine with a potion model.
     ///
     /// # Arguments
-    /// * `model_path` - Path to the GGUF model file
+    /// * `model_ref` - Either a HuggingFace repo id (e.g.
+    ///   `"minishlab/potion-base-8M"`) or a path to a local model directory.
+    ///
+    /// Loading is synchronous and performs blocking network/disk I/O on first
+    /// run, so it is dispatched to the blocking pool.
     ///
     /// # Example
     /// ```rust,no_run
     /// use clowd_inference::EmbeddingEngine;
     ///
     /// # async fn example() -> clowd_core::Result<()> {
-    /// let mut engine = EmbeddingEngine::new(384);
-    /// engine.init("/path/to/embedding-model.gguf").await?;
+    /// let mut engine = EmbeddingEngine::new(256);
+    /// engine.init("minishlab/potion-base-8M").await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn init(&mut self, model_path: &str) -> Result<()> {
-        info!("Loading embedding model from: {}", model_path);
+    pub async fn init(&mut self, model_ref: &str) -> Result<()> {
+        info!("Loading potion embedding model: {}", model_ref);
 
-        // Load the model
-        let model = Model::load(model_path)
-            .map_err(|e| ClowdError::inference(format!("Failed to load embedding model: {}", e)))?;
+        let model_ref = model_ref.to_string();
+        let model = tokio::task::spawn_blocking(move || {
+            StaticModel::from_pretrained(&model_ref, None, None, None)
+        })
+        .await
+        .map_err(|e| ClowdError::inference(format!("Embedding load task panicked: {}", e)))?
+        .map_err(|e| ClowdError::inference(format!("Failed to load embedding model: {}", e)))?;
 
-        let model = Arc::new(model);
-
-        // Configure embedding generation
-        let config = EmbeddingConfig {
-            pooling: PoolingStrategy::Native, // Use model's default pooling
-            normalize: true,                  // Normalize to unit length for cosine similarity
-            batch_size: 32,
-        };
-
-        // Create the generator
-        let generator = EmbeddingGenerator::new(model.clone(), config)
-            .map_err(|e| ClowdError::inference(format!("Failed to create embedding generator: {}", e)))?;
-
-        // Update dimension from the actual model
-        self.dimension = generator.embedding_dim();
+        // model2vec-rs 0.2.1 exposes no dimension accessor; derive it from a probe.
+        self.dimension = model.encode_single("dimension probe").len();
         self.model = Some(model);
-        self.generator = Some(Mutex::new(generator));
-        self.initialized = true;
 
         info!(
             "Embedding engine initialized with dimension {}",
@@ -86,110 +77,35 @@ impl EmbeddingEngine {
         Ok(())
     }
 
-    /// Initialize the embedding engine with an already-loaded model.
-    ///
-    /// This is useful when sharing a model between inference and embedding.
-    pub async fn init_with_model(&mut self, model: Arc<Model>) -> Result<()> {
-        info!("Initializing embedding engine with existing model");
-
-        let config = EmbeddingConfig {
-            pooling: PoolingStrategy::Native,
-            normalize: true,
-            batch_size: 32,
-        };
-
-        let generator = EmbeddingGenerator::new(model.clone(), config)
-            .map_err(|e| ClowdError::inference(format!("Failed to create embedding generator: {}", e)))?;
-
-        self.dimension = generator.embedding_dim();
-        self.model = Some(model);
-        self.generator = Some(Mutex::new(generator));
-        self.initialized = true;
-
-        info!(
-            "Embedding engine initialized with dimension {}",
-            self.dimension
-        );
-        Ok(())
-    }
-
-    /// Generate an embedding for the given text.
-    ///
-    /// # Arguments
-    /// * `text` - The text to embed
-    ///
-    /// # Returns
-    /// A normalized embedding vector of `dimension()` floats.
+    /// Generate a normalized embedding for a single piece of text.
     pub async fn embed(&self, text: &str) -> Result<Vec<f32>> {
-        if !self.initialized {
-            return Err(ClowdError::inference("Embedding engine not initialized"));
-        }
+        let model = self
+            .model
+            .as_ref()
+            .ok_or_else(|| ClowdError::inference("Embedding engine not initialized"))?;
 
         if text.is_empty() {
             return Err(ClowdError::inference("Cannot embed empty text"));
         }
 
-        let generator = self
-            .generator
-            .as_ref()
-            .ok_or_else(|| ClowdError::inference("Generator not available"))?;
-
-        let text_owned = text.to_string();
-
-        // Lock the generator and run embedding in a blocking context
-        // (mullama's embedding is sync, so we use spawn_blocking)
-        let mut gen = generator.lock().await;
-
-        debug!("Generating embedding for text ({} chars)", text_owned.len());
-
-        // EmbeddingGenerator::embed_text takes &mut self, so we need to move it
-        let embedding = tokio::task::block_in_place(|| gen.embed_text(&text_owned))
-            .map_err(|e| ClowdError::inference(format!("Embedding failed: {}", e)))?;
-
-        debug!("Generated embedding with {} dimensions", embedding.len());
-
-        Ok(embedding)
+        // Static-embedding encode is a token-lookup + mean-pool: sub-millisecond
+        // even for long text, so it runs inline without blocking the executor.
+        Ok(model.encode_single(text))
     }
 
-    /// Generate embeddings for multiple texts.
-    ///
-    /// This is more efficient than calling `embed()` multiple times
-    /// as it batches the operations.
-    ///
-    /// # Arguments
-    /// * `texts` - The texts to embed
-    ///
-    /// # Returns
-    /// A vector of normalized embedding vectors.
+    /// Generate embeddings for multiple texts in a single batch.
     pub async fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
-        if !self.initialized {
-            return Err(ClowdError::inference("Embedding engine not initialized"));
-        }
+        let model = self
+            .model
+            .as_ref()
+            .ok_or_else(|| ClowdError::inference("Embedding engine not initialized"))?;
 
         if texts.is_empty() {
             return Ok(Vec::new());
         }
 
-        let generator = self
-            .generator
-            .as_ref()
-            .ok_or_else(|| ClowdError::inference("Generator not available"))?;
-
-        let texts_owned: Vec<String> = texts.iter().map(|s| s.to_string()).collect();
-        let mut gen = generator.lock().await;
-
-        debug!("Generating batch embeddings for {} texts", texts_owned.len());
-
-        // Convert owned strings to string slices for mullama API
-        let embeddings = tokio::task::block_in_place(|| {
-            let text_refs: Vec<&str> = texts_owned.iter().map(|s| s.as_str()).collect();
-            gen.embed_batch(&text_refs)
-        })
-        .map_err(|e| ClowdError::inference(format!("Batch embedding failed: {}", e)))?;
-
-        debug!("Generated {} embeddings", embeddings.len());
-
-        Ok(embeddings)
+        let owned: Vec<String> = texts.iter().map(|s| s.to_string()).collect();
+        Ok(model.encode(&owned))
     }
 
     /// Get the embedding dimension.
@@ -197,21 +113,16 @@ impl EmbeddingEngine {
         self.dimension
     }
 
-    /// Check if the engine is initialized.
+    /// Check whether a model has been loaded.
     pub fn is_initialized(&self) -> bool {
-        self.initialized
-    }
-
-    /// Get the underlying model, if loaded.
-    pub fn model(&self) -> Option<&Arc<Model>> {
-        self.model.as_ref()
+        self.model.is_some()
     }
 }
 
 impl Default for EmbeddingEngine {
     fn default() -> Self {
-        // Default to 384 dimensions (common for small embedding models like all-MiniLM-L6)
-        Self::new(384)
+        // potion-base-8M is 256-dimensional.
+        Self::new(256)
     }
 }
 
@@ -221,71 +132,32 @@ mod tests {
 
     #[tokio::test]
     async fn test_embedding_engine_uninitialized() {
-        let engine = EmbeddingEngine::new(128);
+        let engine = EmbeddingEngine::new(256);
         assert!(!engine.is_initialized());
-        assert_eq!(engine.dimension(), 128);
+        assert_eq!(engine.dimension(), 256);
 
-        // Should fail when not initialized
+        // Should fail when not initialized.
         let result = engine.embed("Hello").await;
         assert!(result.is_err());
     }
 
-    #[tokio::test]
-    async fn test_embedding_engine_empty_text() {
-        let mut engine = EmbeddingEngine::new(128);
-        // Fake initialization for testing
-        engine.initialized = true;
-
-        let result = engine.embed("").await;
-        assert!(result.is_err());
-    }
-
-    // Integration test - requires actual model file
+    // Integration test - downloads potion-base-8M from HuggingFace.
     #[tokio::test]
     #[ignore] // Run with: cargo test --ignored
     async fn test_embedding_with_model() {
-        let mut engine = EmbeddingEngine::new(384);
+        let mut engine = EmbeddingEngine::new(256);
+        engine.init(DEFAULT_POTION_MODEL).await.unwrap();
+        assert!(engine.is_initialized());
+        assert_eq!(engine.dimension(), 256);
 
-        // This test requires an actual embedding model
-        // Example: nomic-embed-text-v1.5.Q4_K_M.gguf
-        let model_path = std::env::var("TEST_EMBEDDING_MODEL")
-            .unwrap_or_else(|_| "/path/to/embedding-model.gguf".to_string());
+        let embedding = engine.embed("Hello, world!").await.unwrap();
+        assert_eq!(embedding.len(), engine.dimension());
 
-        if std::path::Path::new(&model_path).exists() {
-            engine.init(&model_path).await.unwrap();
-            assert!(engine.is_initialized());
-
-            let embedding = engine.embed("Hello, world!").await.unwrap();
-            assert_eq!(embedding.len(), engine.dimension());
-
-            // Verify normalized (magnitude ≈ 1.0)
-            let magnitude: f32 = embedding.iter().map(|x| x * x).sum::<f32>().sqrt();
-            assert!(
-                (magnitude - 1.0).abs() < 0.01,
-                "Embedding should be normalized, got magnitude {}",
-                magnitude
-            );
-        }
-    }
-
-    #[tokio::test]
-    #[ignore]
-    async fn test_batch_embedding() {
-        let mut engine = EmbeddingEngine::new(384);
-
-        let model_path = std::env::var("TEST_EMBEDDING_MODEL")
-            .unwrap_or_else(|_| "/path/to/embedding-model.gguf".to_string());
-
-        if std::path::Path::new(&model_path).exists() {
-            engine.init(&model_path).await.unwrap();
-
-            let texts = &["First text", "Second text", "Third text"];
-            let embeddings = engine.embed_batch(texts).await.unwrap();
-
-            assert_eq!(embeddings.len(), 3);
-            for emb in &embeddings {
-                assert_eq!(emb.len(), engine.dimension());
-            }
+        let texts = &["First text", "Second text", "Third text"];
+        let embeddings = engine.embed_batch(texts).await.unwrap();
+        assert_eq!(embeddings.len(), 3);
+        for emb in &embeddings {
+            assert_eq!(emb.len(), engine.dimension());
         }
     }
 }

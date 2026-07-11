@@ -1,30 +1,10 @@
-//! Integrated API Server for external tool connections
+//! Adapter that bridges Clowd's `AppState` to the `clowd-api` HTTP server.
 //!
-//! Provides OpenAI and Anthropic compatible endpoints for use with:
-//! - Cursor IDE
-//! - Continue.dev
-//! - VS Code extensions
-//! - Any OpenAI-compatible client
-//!
-//! # Endpoints
-//!
-//! ## OpenAI Compatible
-//! - `POST /v1/chat/completions` - Chat completions (streaming supported)
-//! - `POST /v1/completions` - Text completions
-//! - `GET /v1/models` - List available models
-//! - `POST /v1/embeddings` - Generate embeddings
-//!
-//! ## Anthropic Compatible
-//! - `POST /v1/messages` - Messages API (streaming supported)
-//!
-//! ## Ollama Compatible
-//! - `GET /api/tags` - List models
-//! - `POST /api/chat` - Chat completion
-//! - `POST /api/generate` - Text generation
+//! The OpenAI-, Anthropic-, and Ollama-compatible endpoints all live in the
+//! `clowd-api` crate (it's backend-agnostic). This module just supplies an
+//! `InferenceProvider` impl wired to our inference engines.
 
-pub mod config;
-pub mod handlers;
-pub mod server;
+mod provider;
 
-pub use config::ApiServerConfig;
-pub use server::ApiServer;
+pub use clowd_api::{ApiServer, ApiServerConfig, ApiServerError};
+pub use provider::AppStateProvider;

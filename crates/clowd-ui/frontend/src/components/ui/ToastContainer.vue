@@ -27,7 +27,12 @@ const typeIconColors: Record<ToastType, string> = {
 </script>
 
 <template>
-  <div class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm">
+  <div
+    class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm"
+    role="status"
+    aria-live="polite"
+    aria-atomic="true"
+  >
     <TransitionGroup name="list">
       <div
         v-for="toast in toastStore.toasts"
@@ -35,6 +40,8 @@ const typeIconColors: Record<ToastType, string> = {
         class="flex items-start gap-3 px-4 py-3 rounded-lg border shadow-lg cursor-pointer bg-bg-secondary animate-toastIn"
         :class="typeStyles[toast.type]"
         @click="toastStore.dismiss(toast.id)"
+        @mouseenter="toastStore.pause(toast.id)"
+        @mouseleave="toastStore.resume(toast.id)"
       >
         <svg
           class="w-5 h-5 flex-shrink-0 mt-0.5"

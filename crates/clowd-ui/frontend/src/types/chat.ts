@@ -5,12 +5,20 @@ export interface ChatSession {
   isActive: boolean
 }
 
+export interface ToolInvocation {
+  name: string
+  arguments: unknown
+  status: 'running' | 'ok' | 'error'
+  content?: string
+}
+
 export interface ChatMessage {
   id: number
   role: 'user' | 'assistant' | 'system'
   content: string
   createdAt: string
   isStreaming?: boolean
+  toolCalls?: ToolInvocation[]
 }
 
 export interface Attachment {
