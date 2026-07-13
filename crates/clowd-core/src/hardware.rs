@@ -146,20 +146,13 @@ fn nix_statfs(path: &std::path::Path) -> Option<u64> {
 
     let path_cstr = CString::new(path.as_os_str().as_bytes()).ok()?;
 
-    #[repr(C)]
-    struct StatFs {
-        f_type: libc::c_long,
-        f_bsize: libc::c_long,
-        f_blocks: libc::fsblkcnt_t,
-        f_bfree: libc::fsblkcnt_t,
-        f_bavail: libc::fsblkcnt_t,
-        // ... other fields we don't need
-        _padding: [u8; 256],
-    }
+    // Use libc's `statfs`, which is the correctly-sized struct for this
+    // platform. A hand-rolled struct is wrong on macOS (the real `statfs` is
+    // ~2 KB — it embeds two MAXPATHLEN name fields), so `statfs()` writing into
+    // an undersized buffer smashes the stack.
+    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
 
-    let mut stat: StatFs = unsafe { std::mem::zeroed() };
-
-    let result = unsafe { libc::statfs(path_cstr.as_ptr(), &mut stat as *mut _ as *mut libc::statfs) };
+    let result = unsafe { libc::statfs(path_cstr.as_ptr(), &mut stat) };
 
     if result == 0 {
         Some(stat.f_bavail as u64 * stat.f_bsize as u64)

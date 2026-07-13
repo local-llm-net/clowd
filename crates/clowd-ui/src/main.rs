@@ -48,6 +48,11 @@ fn main() {
 
     info!("Starting clowd...");
 
+    // Initialize the llama/ggml backend once, on the main thread, before any
+    // model is loaded from a worker thread. This is mullama's intended startup
+    // step and avoids initializing native backends off the main thread.
+    clowd_inference::mullama::backend_init();
+
     // Setup data directory
     let data_dir = clowd_home();
     if !data_dir.exists() {
