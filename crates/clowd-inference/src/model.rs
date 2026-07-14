@@ -104,8 +104,27 @@ impl InferenceEngine {
 
         info!("Loading model: {}", path_str);
 
+        // Offload layers to the GPU only when this mullama build actually
+        // supports it (e.g. Metal on Apple Silicon). `supports_gpu_offload()`
+        // is false on CPU-only builds, so we stay on CPU there.
+        // `default_gpu_layers()` is -1 ("all layers") on macOS and 0 elsewhere,
+        // matching mullama's own daemon defaults; -1 is translated to
+        // llama.cpp's "all layers" sentinel inside mullama.
+        let n_gpu_layers = if mullama::supports_gpu_offload() {
+            mullama::default_gpu_layers()
+        } else {
+            0
+        };
+        if n_gpu_layers != 0 {
+            info!("GPU offload enabled (n_gpu_layers={})", n_gpu_layers);
+        }
+        let params = mullama::ModelParams {
+            n_gpu_layers,
+            ..Default::default()
+        };
+
         // Load the model with mullama
-        let async_model = AsyncModel::load(path_str.clone())
+        let async_model = AsyncModel::load_with_params(path_str.clone(), params)
             .await
             .map_err(|e| ClowdError::inference(format!("Failed to load model: {}", e)))?;
 
