@@ -24,3 +24,5 @@ credentials/
 
 # Test artifacts
 *.log
+documentation/site/
+
