@@ -6,7 +6,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/clowd-app/clowd/releases/latest/download/latest.json"
+        "https://github.com/local-llm-net/clowd/releases/latest/download/latest.json"
       ],
       "pubkey": ""
     }

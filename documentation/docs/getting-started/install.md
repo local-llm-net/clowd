@@ -6,12 +6,12 @@ Clowd ships as a signed native installer for macOS, Windows, and Linux.
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| macOS 12+ | [`Clowd_<version>_universal.dmg`](https://github.com/clowd-app/clowd/releases/latest) | Apple Silicon + Intel, notarized |
-| Windows 10/11 | [`Clowd_<version>_x64-setup.msi`](https://github.com/clowd-app/clowd/releases/latest) | x86_64, signed |
-| Linux (Debian/Ubuntu) | [`Clowd_<version>_amd64.deb`](https://github.com/clowd-app/clowd/releases/latest) | x86_64 |
-| Linux (universal) | [`Clowd_<version>_amd64.AppImage`](https://github.com/clowd-app/clowd/releases/latest) | x86_64 |
+| macOS 12+ | [`Clowd_<version>_universal.dmg`](https://github.com/local-llm-net/clowd/releases/latest) | Apple Silicon + Intel, notarized |
+| Windows 10/11 | [`Clowd_<version>_x64-setup.msi`](https://github.com/local-llm-net/clowd/releases/latest) | x86_64, signed |
+| Linux (Debian/Ubuntu) | [`Clowd_<version>_amd64.deb`](https://github.com/local-llm-net/clowd/releases/latest) | x86_64 |
+| Linux (universal) | [`Clowd_<version>_amd64.AppImage`](https://github.com/local-llm-net/clowd/releases/latest) | x86_64 |
 
-The latest release is also at [github.com/clowd-app/clowd/releases/latest](https://github.com/clowd-app/clowd/releases/latest).
+The latest release is also at [github.com/local-llm-net/clowd/releases/latest](https://github.com/local-llm-net/clowd/releases/latest).
 
 ## macOS
 
@@ -54,7 +54,7 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
 
 # Clone the mullama dep next to clowd
 git clone https://github.com/dipankarsarkar/mullama.git
-git clone https://github.com/clowd-app/clowd.git
+git clone https://github.com/local-llm-net/clowd.git
 cd clowd
 
 # Frontend deps

@@ -1,6 +1,6 @@
 # Architecture
 
-A short tour. For deeper design notes, see the in-repo [`/docs`](https://github.com/clowd-app/clowd/tree/main/docs).
+A short tour. For deeper design notes, see the in-repo [`/docs`](https://github.com/local-llm-net/clowd/tree/main/docs).
 
 ## Stack
 

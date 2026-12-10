@@ -8,10 +8,10 @@ By participating you agree to abide by the [Code of Conduct](./CODE_OF_CONDUCT.m
 
 ## Quick links
 
-- 🐛 [Report a bug](https://github.com/clowd-app/clowd/issues/new?template=bug.yml)
-- ✨ [Request a feature](https://github.com/clowd-app/clowd/issues/new?template=feature.yml)
-- 💬 [Ask a question](https://github.com/clowd-app/clowd/discussions)
-- 🟢 [Good first issues](https://github.com/clowd-app/clowd/labels/good%20first%20issue)
+- 🐛 [Report a bug](https://github.com/local-llm-net/clowd/issues/new?template=bug.yml)
+- ✨ [Request a feature](https://github.com/local-llm-net/clowd/issues/new?template=feature.yml)
+- 💬 [Ask a question](https://github.com/local-llm-net/clowd/discussions)
+- 🟢 [Good first issues](https://github.com/local-llm-net/clowd/labels/good%20first%20issue)
 
 ## Prerequisites
 
@@ -26,7 +26,7 @@ By participating you agree to abide by the [Code of Conduct](./CODE_OF_CONDUCT.m
 ## Setup
 
 ```bash
-git clone https://github.com/clowd-app/clowd.git
+git clone https://github.com/local-llm-net/clowd.git
 cd clowd/crates/clowd-ui/frontend && npm ci && cd -
 cargo tauri dev -p clowd-ui   # or: cd crates/clowd-ui && cargo tauri dev
 ```

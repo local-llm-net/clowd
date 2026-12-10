@@ -10,7 +10,7 @@ hide:
 
 <p class="tagline">Run local LLMs on your laptop. Privately. Fast. Beautifully.</p>
 
-[Download :material-download:](https://github.com/clowd-app/clowd/releases/latest){ .md-button .md-button--primary }
+[Download :material-download:](https://github.com/local-llm-net/clowd/releases/latest){ .md-button .md-button--primary }
 [Quickstart :material-rocket-launch:](getting-started/install.md){ .md-button }
 
 </div>
@@ -67,4 +67,4 @@ Clowd is a CPU-first desktop runtime for **small language models**. It runs enti
 2. Open the **Models** tab and pull `llama-3.2-3b` (≈2 GB).
 3. Switch to **Chat** and say hi.
 
-Need help? See [troubleshooting](troubleshooting.md) or open a [GitHub Discussion](https://github.com/clowd-app/clowd/discussions).
+Need help? See [troubleshooting](troubleshooting.md) or open a [GitHub Discussion](https://github.com/local-llm-net/clowd/discussions).

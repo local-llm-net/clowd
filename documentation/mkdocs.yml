@@ -1,8 +1,8 @@
 site_name: Clowd
 site_description: CPU-first desktop runtime for local small language models.
 site_url: https://clowd.app
-repo_url: https://github.com/clowd-app/clowd
-repo_name: clowd-app/clowd
+repo_url: https://github.com/local-llm-net/clowd
+repo_name: local-llm-net/clowd
 edit_uri: edit/main/documentation/docs/
 copyright: Copyright &copy; 2026 Neul Labs &middot; MIT
 
@@ -47,7 +47,7 @@ theme:
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/clowd-app/clowd
+      link: https://github.com/local-llm-net/clowd
     - icon: fontawesome/brands/discord
       link: https://discord.gg/clowd
   generator: false

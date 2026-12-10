@@ -39,4 +39,4 @@ template: |
 
   $CHANGES
 
-  **Full changelog**: https://github.com/clowd-app/clowd/compare/$PREVIOUS_TAG...v$RESOLVED_VERSION
+  **Full changelog**: https://github.com/local-llm-net/clowd/compare/$PREVIOUS_TAG...v$RESOLVED_VERSION

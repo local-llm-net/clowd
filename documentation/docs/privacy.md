@@ -63,4 +63,4 @@ rm -rf ~/.clowd
 
 ## Security disclosures
 
-See [SECURITY.md](https://github.com/clowd-app/clowd/blob/main/SECURITY.md).
+See [SECURITY.md](https://github.com/local-llm-net/clowd/blob/main/SECURITY.md).

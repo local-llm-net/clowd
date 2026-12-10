@@ -1,6 +1,6 @@
 # Troubleshooting
 
-If you hit something not covered here, please [open a discussion](https://github.com/clowd-app/clowd/discussions) or [file an issue](https://github.com/clowd-app/clowd/issues).
+If you hit something not covered here, please [open a discussion](https://github.com/local-llm-net/clowd/discussions) or [file an issue](https://github.com/local-llm-net/clowd/issues).
 
 ## App won't launch
 

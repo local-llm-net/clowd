@@ -93,7 +93,7 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Clowd ${{ github.ref_name }}"
           releaseBody: |
-            See [CHANGELOG](https://github.com/clowd-app/clowd/blob/main/CHANGELOG.md) for full notes.
+            See [CHANGELOG](https://github.com/local-llm-net/clowd/blob/main/CHANGELOG.md) for full notes.
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') }}
           args: ${{ matrix.bundle-args }}

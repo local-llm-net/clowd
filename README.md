@@ -6,11 +6,11 @@
 
 ### Run local LLMs on your laptop. Privately. Fast. Beautifully.
 
-[![Build](https://img.shields.io/github/actions/workflow/status/clowd-app/clowd/ci.yml?branch=main&label=build&logo=github)](https://github.com/clowd-app/clowd/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/clowd-app/clowd?logo=github&label=release)](https://github.com/clowd-app/clowd/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/clowd-app/clowd/total?logo=github&label=downloads)](https://github.com/clowd-app/clowd/releases)
-[![License](https://img.shields.io/github/license/clowd-app/clowd?color=blue)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/clowd-app/clowd?style=flat&logo=github)](https://github.com/clowd-app/clowd/stargazers)
+[![Build](https://img.shields.io/github/actions/workflow/status/local-llm-net/clowd/ci.yml?branch=main&label=build&logo=github)](https://github.com/local-llm-net/clowd/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/local-llm-net/clowd?logo=github&label=release)](https://github.com/local-llm-net/clowd/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/local-llm-net/clowd/total?logo=github&label=downloads)](https://github.com/local-llm-net/clowd/releases)
+[![License](https://img.shields.io/github/license/local-llm-net/clowd?color=blue)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/local-llm-net/clowd?style=flat&logo=github)](https://github.com/local-llm-net/clowd/stargazers)
 
 ![macOS](https://img.shields.io/badge/macOS-12+-000?logo=apple&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-10+-0078D4?logo=windows&logoColor=white)
@@ -42,9 +42,9 @@ Clowd is a CPU-first desktop runtime for **small language models**. It runs enti
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| macOS (Apple Silicon + Intel) | [Clowd.dmg](https://github.com/clowd-app/clowd/releases/latest) | Signed + notarized |
-| Windows 10/11 | [Clowd.msi](https://github.com/clowd-app/clowd/releases/latest) | Signed installer |
-| Linux | [Clowd.AppImage](https://github.com/clowd-app/clowd/releases/latest) / `.deb` | x86_64 |
+| macOS (Apple Silicon + Intel) | [Clowd.dmg](https://github.com/local-llm-net/clowd/releases/latest) | Signed + notarized |
+| Windows 10/11 | [Clowd.msi](https://github.com/local-llm-net/clowd/releases/latest) | Signed installer |
+| Linux | [Clowd.AppImage](https://github.com/local-llm-net/clowd/releases/latest) / `.deb` | x86_64 |
 | Build from source | See [docs](./documentation/docs/getting-started/install.md) | Rust 1.78+ and Node 20+ |
 
 ## Quickstart
@@ -107,12 +107,12 @@ Rust workspace, Tauri 2 shell, Vue 3 + Pinia frontend, Tailwind theme.
 
 ## Contributing
 
-Pull requests and issues welcome. Start with [CONTRIBUTING.md](./CONTRIBUTING.md), then pick a [good first issue](https://github.com/clowd-app/clowd/labels/good%20first%20issue).
+Pull requests and issues welcome. Start with [CONTRIBUTING.md](./CONTRIBUTING.md), then pick a [good first issue](https://github.com/local-llm-net/clowd/labels/good%20first%20issue).
 
 ## Community
 
-- [GitHub Discussions](https://github.com/clowd-app/clowd/discussions) — questions, ideas
-- [Issues](https://github.com/clowd-app/clowd/issues) — bug reports
+- [GitHub Discussions](https://github.com/local-llm-net/clowd/discussions) — questions, ideas
+- [Issues](https://github.com/local-llm-net/clowd/issues) — bug reports
 
 ## License
 
