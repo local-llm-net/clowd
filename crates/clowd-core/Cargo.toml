@@ -19,7 +19,7 @@ sysinfo.workspace = true
 libc = "0.2"
 
 # Document conversion
-pdf-extract = "0.7"
+pdf-extract = "0.12"
 html2text = "0.12"
 zip = "9.0"
 quick-xml = "0.36"

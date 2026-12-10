@@ -248,7 +248,7 @@ impl SearchIndex {
             .map_err(|e| ClowdError::search(format!("Failed to parse query: {}", e)))?;
 
         let top_docs = searcher
-            .search(&query, &TopDocs::with_limit(limit))
+            .search(&query, &TopDocs::with_limit(limit).order_by_score())
             .map_err(|e| ClowdError::search(format!("Search failed: {}", e)))?;
 
         let mut results = Vec::new();
@@ -330,7 +330,7 @@ impl SearchIndex {
             .map_err(|e| ClowdError::search(format!("Failed to parse query: {}", e)))?;
 
         let top_docs = searcher
-            .search(&query, &TopDocs::with_limit(limit))
+            .search(&query, &TopDocs::with_limit(limit).order_by_score())
             .map_err(|e| ClowdError::search(format!("Chunk search failed: {}", e)))?;
 
         let mut results = Vec::new();
