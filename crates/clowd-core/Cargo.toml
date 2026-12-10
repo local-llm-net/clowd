@@ -21,7 +21,7 @@ libc = "0.2"
 # Document conversion
 pdf-extract = "0.7"
 html2text = "0.12"
-zip = "2.1"
+zip = "9.0"
 quick-xml = "0.36"
 encoding_rs = "0.8"
 
