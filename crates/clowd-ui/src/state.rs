@@ -75,6 +75,8 @@ pub struct AppState {
     pub settings: Arc<RwLock<SettingsData>>,
     /// Aggregated tool registry (built-ins + MCP servers).
     pub tools: Arc<RwLock<ToolRegistry>>,
+    /// Remote access runtime (mDNS advertisement, tailscale serve status).
+    pub remote: crate::remote::SharedRemoteRuntime,
 }
 
 impl AppState {
@@ -110,6 +112,7 @@ impl AppState {
             stop_generation: Arc::new(RwLock::new(false)),
             settings: Arc::new(RwLock::new(settings)),
             tools: Arc::new(RwLock::new(ToolRegistry::new())),
+            remote: Default::default(),
         }
     }
 

@@ -18,6 +18,7 @@ mod commands;
 mod error;
 mod events;
 mod models;
+mod remote;
 mod state;
 mod utils;
 
@@ -353,7 +354,12 @@ fn main() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let settings = state.settings.read().await.clone();
-                if settings.api.api_enabled {
+                // Remote access keeps the API running; a remembered
+                // `tailscale serve` opt-in is reconciled even when off.
+                if settings.api.api_enabled
+                    || settings.remote.enabled
+                    || settings.remote.tailscale_https
+                {
                     match commands::settings::apply_settings(&state, &settings).await {
                         Ok(()) => info!(
                             "API server listening on {}",
@@ -435,6 +441,12 @@ fn main() {
             commands::api_server::get_api_server_config,
             commands::api_server::update_api_server_config,
             commands::api_server::get_connection_instructions,
+            // Remote access (beta)
+            commands::remote::get_remote_access_status,
+            commands::remote::set_remote_access,
+            commands::remote::regenerate_remote_token,
+            commands::remote::generate_api_token,
+            commands::remote::set_tailscale_https,
             // Tool / MCP commands
             commands::tools::list_tools,
             commands::tools::test_mcp_server,
@@ -445,6 +457,12 @@ fn main() {
             commands::transcribe::has_whisper_model,
             commands::transcribe::download_whisper_model,
         ])
-        .run(tauri::generate_context!())
-        .expect("Error running Tauri application");
+        .build(tauri::generate_context!())
+        .expect("Error building Tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Withdraw the mDNS advertisement so phones stop listing us.
+                remote::shutdown(app.state::<Arc<AppState>>().inner());
+            }
+        });
 }

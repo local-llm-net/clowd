@@ -4,6 +4,7 @@ pub mod api_server;
 pub mod chat;
 pub mod documents;
 pub mod models;
+pub mod remote;
 pub mod search;
 pub mod settings;
 pub mod system;

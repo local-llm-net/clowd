@@ -1,6 +1,5 @@
 //! HTTP server lifecycle.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::{
@@ -9,7 +8,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use tokio::sync::{oneshot, RwLock};
+use tokio::sync::{watch, RwLock};
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tracing::{error, info};
 
@@ -34,7 +33,7 @@ pub enum ApiServerError {
 
 pub struct ApiServer {
     config: ApiServerConfig,
-    shutdown_tx: Option<oneshot::Sender<()>>,
+    shutdown_tx: Option<watch::Sender<bool>>,
     handle: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -59,40 +58,40 @@ impl ApiServer {
             return Err(ApiServerError::InsecureBind(self.config.host.clone()));
         }
 
-        let (shutdown_tx, shutdown_rx) = oneshot::channel();
         let router = self.build_router(provider);
 
-        let addr: SocketAddr = format!("{}:{}", self.config.host, self.config.port)
-            .parse()
-            .map_err(|e| ApiServerError::InvalidAddress(format!("{}", e)))?;
+        // Bind every address up front so a failure leaves nothing listening.
+        let mut listeners = Vec::new();
+        for host in self.config.bind_hosts() {
+            listeners.push(bind(&host, self.config.port).await?);
+        }
 
-        let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AddrInUse {
-                ApiServerError::BindFailed(format!(
-                    "port {} is already in use (another Clowd or server?); pick another port in Settings -> API",
-                    self.config.port
-                ))
-            } else {
-                ApiServerError::BindFailed(e.to_string())
+        for l in &listeners {
+            if let Ok(addr) = l.local_addr() {
+                info!("API server listening on http://{}", addr);
             }
-        })?;
-
-        info!(
-            "API server starting on http://{}:{}",
-            self.config.host, self.config.port
-        );
+        }
         info!("  OpenAI endpoint: {}", self.config.openai_endpoint());
         if self.config.api_key.is_some() {
             info!("  Bearer-token auth: enabled");
         }
 
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let servers = listeners.into_iter().map(|listener| {
+            let router = router.clone();
+            let mut rx = shutdown_rx.clone();
+            async move {
+                axum::serve(listener, router)
+                    .with_graceful_shutdown(async move {
+                        let _ = rx.wait_for(|stop| *stop).await;
+                    })
+                    .await
+                    .ok();
+            }
+        });
+        let all = futures::future::join_all(servers);
         let handle = tokio::spawn(async move {
-            axum::serve(listener, router)
-                .with_graceful_shutdown(async {
-                    let _ = shutdown_rx.await;
-                })
-                .await
-                .ok();
+            all.await;
         });
 
         self.shutdown_tx = Some(shutdown_tx);
@@ -105,11 +104,18 @@ impl ApiServer {
             return Err(ApiServerError::NotRunning);
         }
         if let Some(tx) = self.shutdown_tx.take() {
-            let _ = tx.send(());
+            let _ = tx.send(true);
         }
-        if let Some(handle) = self.handle.take() {
-            if let Err(e) = handle.await {
-                error!("error waiting for server shutdown: {}", e);
+        if let Some(mut handle) = self.handle.take() {
+            // Graceful shutdown waits for in-flight requests (a long SSE
+            // stream included); don't let one hold up a restart forever.
+            match tokio::time::timeout(std::time::Duration::from_secs(5), &mut handle).await {
+                Ok(Err(e)) => error!("error waiting for server shutdown: {}", e),
+                Ok(Ok(())) => {}
+                Err(_) => {
+                    handle.abort();
+                    let _ = handle.await;
+                }
             }
         }
         info!("API server stopped");
@@ -172,6 +178,33 @@ impl ApiServer {
     }
 }
 
+/// Bind `host:port`. `host` may be an IPv4/IPv6 literal or a name such as
+/// `localhost`.
+async fn bind(host: &str, port: u16) -> Result<tokio::net::TcpListener, ApiServerError> {
+    let result = match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => tokio::net::TcpListener::bind((ip, port)).await,
+        Err(_)
+            if host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') =>
+        {
+            tokio::net::TcpListener::bind((host, port)).await
+        }
+        Err(_) => return Err(ApiServerError::InvalidAddress(host.to_string())),
+    };
+    result.map_err(|e| match e.kind() {
+        std::io::ErrorKind::AddrInUse => ApiServerError::BindFailed(format!(
+            "port {} is already in use on {} (another Clowd or server?); pick another port in Settings -> API",
+            port, host
+        )),
+        std::io::ErrorKind::AddrNotAvailable => ApiServerError::BindFailed(format!(
+            "address {} is not available on this machine (network down or changed?)",
+            host
+        )),
+        _ => ApiServerError::BindFailed(format!("{}:{}: {}", host, port, e)),
+    })
+}
+
 fn build_cors(config: &ApiServerConfig) -> CorsLayer {
     if config.cors_is_permissive() {
         return CorsLayer::new()
@@ -198,3 +231,103 @@ impl Default for ApiServer {
 }
 
 pub type SharedApiServer = Arc<RwLock<ApiServer>>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provider::{GenerationParams, GenerationStream, Message, ProviderResult};
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    struct NoModel;
+
+    #[async_trait::async_trait]
+    impl InferenceProvider for NoModel {
+        async fn loaded_model(&self) -> Option<String> {
+            None
+        }
+        async fn is_chat_ready(&self) -> bool {
+            false
+        }
+        async fn is_embedding_ready(&self) -> bool {
+            false
+        }
+        async fn list_models(&self) -> Vec<String> {
+            vec!["clowd".into()]
+        }
+        async fn chat(
+            &self,
+            _: Vec<Message>,
+            _: GenerationParams,
+        ) -> ProviderResult<GenerationStream> {
+            Err(crate::ProviderError::NoModelLoaded)
+        }
+        async fn complete(
+            &self,
+            _: String,
+            _: GenerationParams,
+        ) -> ProviderResult<GenerationStream> {
+            Err(crate::ProviderError::NoModelLoaded)
+        }
+        async fn embed(&self, _: &str) -> ProviderResult<Vec<f32>> {
+            Err(crate::ProviderError::NoEmbeddingModel)
+        }
+    }
+
+    async fn get(
+        router: &Router,
+        path: &str,
+        token: Option<&str>,
+    ) -> (StatusCode, serde_json::Value) {
+        let mut req = Request::get(path);
+        if let Some(t) = token {
+            req = req.header("Authorization", format!("Bearer {}", t));
+        }
+        let res = router
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn health_is_public_and_v1_needs_the_token() {
+        let server = ApiServer::new(ApiServerConfig {
+            api_key: Some("s3cret".into()),
+            ..Default::default()
+        });
+        let router = server.build_router(Arc::new(NoModel));
+
+        let (status, body) = get(&router, "/health", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["kind"], "clowd");
+        assert_eq!(body["model_loaded"], false);
+
+        let (status, body) = get(&router, "/v1/models", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body["error"]["type"], "authentication_error");
+        let (status, _) = get(&router, "/v1/models", Some("wrong")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, body) = get(&router, "/v1/models", Some("s3cret")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"][0]["id"], "clowd");
+    }
+
+    #[tokio::test]
+    async fn refuses_exposed_bind_without_token() {
+        let mut server = ApiServer::new(ApiServerConfig {
+            host: "127.0.0.1".into(),
+            extra_hosts: vec!["0.0.0.0".into()],
+            port: 0,
+            ..Default::default()
+        });
+        let err = server.start(Arc::new(NoModel)).await.unwrap_err();
+        assert!(matches!(err, ApiServerError::InsecureBind(_)));
+    }
+}

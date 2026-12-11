@@ -113,6 +113,38 @@ fn default_cors_origins() -> Vec<String> {
     vec!["http://localhost:*".into(), "http://127.0.0.1:*".into()]
 }
 
+/// Remote access (beta): lets the phone companion app reach the API over
+/// the local network and/or Tailscale. Off by default; fields carry serde
+/// defaults so settings files without this section keep loading.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteSettings {
+    /// Master switch. Turning it on also runs the API server.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Local network mode: listen on 0.0.0.0 and advertise over mDNS.
+    #[serde(default = "default_true")]
+    pub lan: bool,
+    /// Tailscale mode: listen on the Tailscale IP (when LAN mode is off) and
+    /// include Tailscale URLs in the pairing link.
+    #[serde(default = "default_true")]
+    pub tailscale: bool,
+    /// The user opted in to `tailscale serve --https=443` for this port.
+    #[serde(default)]
+    pub tailscale_https: bool,
+}
+
+impl Default for RemoteSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            lan: true,
+            tailscale: true,
+            tailscale_https: false,
+        }
+    }
+}
+
 /// Appearance settings
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -192,6 +224,8 @@ pub struct SettingsData {
     pub tools: ToolsSettings,
     #[serde(default = "default_privacy")]
     pub privacy: PrivacySettings,
+    #[serde(default)]
+    pub remote: RemoteSettings,
 }
 
 fn default_tools() -> ToolsSettings {
@@ -271,6 +305,7 @@ impl Default for SettingsData {
             },
             tools: default_tools(),
             privacy: default_privacy(),
+            remote: RemoteSettings::default(),
         }
     }
 }
@@ -358,18 +393,68 @@ impl SettingsData {
         }
     }
 
-    /// API server configuration derived from these settings.
+    /// API server configuration derived from these settings, without a
+    /// Tailscale address (see [`Self::api_config_with`]).
     pub fn api_config(&self) -> clowd_api::ApiServerConfig {
+        self.api_config_with(None)
+    }
+
+    /// API server configuration derived from these settings.
+    ///
+    /// Remote access changes where the server listens:
+    /// - Local network mode: `0.0.0.0` (all interfaces; includes localhost
+    ///   and the Tailscale IP).
+    /// - Tailscale mode only: `127.0.0.1` plus `tailscale_ip`.
+    /// - Off: the API host from Settings -> API.
+    ///
+    /// The server is on when the API is enabled or remote access is.
+    pub fn api_config_with(
+        &self,
+        tailscale_ip: Option<std::net::IpAddr>,
+    ) -> clowd_api::ApiServerConfig {
+        let remote = &self.remote;
+        let (host, extra_hosts) = if remote.enabled && remote.lan {
+            ("0.0.0.0".to_string(), Vec::new())
+        } else if remote.enabled && remote.tailscale {
+            let local = if clowd_api::config::host_is_loopback(&self.api.api_host) {
+                self.api.api_host.clone()
+            } else {
+                "127.0.0.1".to_string()
+            };
+            (
+                local,
+                tailscale_ip.map(|ip| ip.to_string()).into_iter().collect(),
+            )
+        } else {
+            (self.api.api_host.clone(), Vec::new())
+        };
         clowd_api::ApiServerConfig {
-            enabled: self.api.api_enabled,
-            port: u16::try_from(self.api.api_port).unwrap_or(clowd_api::DEFAULT_PORT),
-            host: self.api.api_host.clone(),
+            enabled: self.api.api_enabled || remote.enabled,
+            port: self.api_port(),
+            host,
+            extra_hosts,
             api_key: if self.api.auth_token.trim().is_empty() {
                 None
             } else {
                 Some(self.api.auth_token.trim().to_string())
             },
             cors_origins: self.api.cors_origins.clone(),
+        }
+    }
+
+    /// The API port as a `u16`.
+    pub fn api_port(&self) -> u16 {
+        u16::try_from(self.api.api_port).unwrap_or(clowd_api::DEFAULT_PORT)
+    }
+
+    /// Remote access always needs a token: generate one if it is on and the
+    /// token is empty. Returns whether anything changed.
+    pub fn ensure_remote_token(&mut self) -> bool {
+        if self.remote.enabled && self.api.auth_token.trim().is_empty() {
+            self.api.auth_token = clowd_api::auth::generate_token();
+            true
+        } else {
+            false
         }
     }
 
@@ -471,28 +556,56 @@ pub async fn apply_settings(state: &Arc<AppState>, settings: &SettingsData) -> C
         .await
         .set_runtime_options(settings.runtime_options());
 
-    let wanted = settings.api_config();
-    let mut server = state.api_server.write().await;
-    let running = server.is_running();
-    let changed = {
-        let c = server.config();
-        c.port != wanted.port
-            || c.host != wanted.host
-            || c.api_key != wanted.api_key
-            || c.cors_origins != wanted.cors_origins
+    // Remote access is never open without a token.
+    let mut settings = settings.clone();
+    if settings.ensure_remote_token() {
+        settings
+            .save(&state.data_dir)
+            .map_err(|e| CommandError::internal(format!("Failed to write settings: {}", e)))?;
+        state.settings.write().await.api.auth_token = settings.api.auth_token.clone();
+    }
+    let settings = &settings;
+
+    let remote = &settings.remote;
+    let tailscale_ip = if remote.enabled && remote.tailscale && !remote.lan {
+        let ts = clowd_remote::tailscale::status().await;
+        if ts.ipv4.is_none() {
+            tracing::warn!(
+                "Remote access: Tailscale mode is on but no Tailscale address was found"
+            );
+        }
+        ts.ipv4.map(std::net::IpAddr::V4)
+    } else {
+        None
     };
-    if running && (!wanted.enabled || changed) {
-        let _ = server.stop().await;
-    }
-    server.set_config(wanted.clone());
-    if wanted.enabled && !server.is_running() {
-        let provider: Arc<dyn clowd_api::InferenceProvider> =
-            Arc::new(crate::api::AppStateProvider::new(Arc::clone(state)));
-        server
-            .start(provider)
-            .await
-            .map_err(|e| CommandError::internal(format!("API server: {}", e)))?;
-    }
+    let wanted = settings.api_config_with(tailscale_ip);
+    let old_port = {
+        let mut server = state.api_server.write().await;
+        let running = server.is_running();
+        let old_port = server.config().port;
+        let changed = {
+            let c = server.config();
+            c.port != wanted.port
+                || c.bind_hosts() != wanted.bind_hosts()
+                || c.api_key != wanted.api_key
+                || c.cors_origins != wanted.cors_origins
+        };
+        if running && (!wanted.enabled || changed) {
+            let _ = server.stop().await;
+        }
+        server.set_config(wanted.clone());
+        if wanted.enabled && !server.is_running() {
+            let provider: Arc<dyn clowd_api::InferenceProvider> =
+                Arc::new(crate::api::AppStateProvider::new(Arc::clone(state)));
+            if let Err(e) = server.start(provider).await {
+                drop(server);
+                crate::remote::reconcile(state, settings, old_port).await;
+                return Err(CommandError::internal(format!("API server: {}", e)));
+            }
+        }
+        old_port
+    };
+    crate::remote::reconcile(state, settings, old_port).await;
     Ok(())
 }
 
@@ -507,4 +620,58 @@ pub async fn reset_settings(state: State<'_, Arc<AppState>>) -> CommandResult<Se
     *state.settings.write().await = fresh.clone();
     apply_settings(state.inner(), &fresh).await?;
     Ok(fresh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_without_remote_section_load_with_remote_off() {
+        let mut v = serde_json::to_value(SettingsData::default()).unwrap();
+        v.as_object_mut().unwrap().remove("remote");
+        let s: SettingsData = serde_json::from_value(v).unwrap();
+        assert_eq!(s.remote, RemoteSettings::default());
+        assert!(!s.remote.enabled);
+        let c = s.api_config();
+        assert!(!c.enabled);
+        assert_eq!(c.bind_hosts(), vec!["127.0.0.1"]);
+    }
+
+    #[test]
+    fn remote_modes_choose_bind_addresses_and_force_a_token() {
+        let ts: std::net::IpAddr = "100.101.102.103".parse().unwrap();
+        let mut s = SettingsData::default();
+        s.remote.enabled = true;
+        assert!(s.ensure_remote_token());
+        assert_eq!(s.api.auth_token.len(), 43);
+        assert!(!s.ensure_remote_token());
+
+        // Local network: all interfaces, server on even if the API toggle is off.
+        let c = s.api_config_with(Some(ts));
+        assert!(c.enabled);
+        assert_eq!(c.bind_hosts(), vec!["0.0.0.0"]);
+        assert!(c.api_key.is_some());
+
+        // Tailscale only: loopback + the Tailscale IP.
+        s.remote.lan = false;
+        let c = s.api_config_with(Some(ts));
+        assert_eq!(c.bind_hosts(), vec!["127.0.0.1", "100.101.102.103"]);
+        assert!(!c.is_loopback());
+        // ...and loopback only while Tailscale is down.
+        assert_eq!(s.api_config_with(None).bind_hosts(), vec!["127.0.0.1"]);
+
+        // A non-loopback API host is not reused in Tailscale-only mode.
+        s.api.api_host = "0.0.0.0".into();
+        assert_eq!(
+            s.api_config_with(Some(ts)).bind_hosts(),
+            vec!["127.0.0.1", "100.101.102.103"]
+        );
+
+        // Remote access off: back to the API settings.
+        s.remote.enabled = false;
+        let c = s.api_config_with(Some(ts));
+        assert!(!c.enabled);
+        assert_eq!(c.bind_hosts(), vec!["0.0.0.0"]);
+    }
 }

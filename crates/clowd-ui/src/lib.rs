@@ -8,6 +8,7 @@ pub mod commands;
 pub mod error;
 pub mod events;
 pub mod models;
+pub mod remote;
 pub mod state;
 pub mod utils;
 

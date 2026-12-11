@@ -22,6 +22,7 @@ clowd-audio.workspace = true
 clowd-tools.workspace = true
 clowd-api.workspace = true
 clowd-scripting.workspace = true
+clowd-remote.workspace = true
 
 # Tauri
 tauri.workspace = true

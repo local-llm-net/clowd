@@ -86,11 +86,21 @@ fn to_messages(messages: &[InputMessage]) -> Vec<Message> {
 
 // ----- Discovery -----
 
-pub async fn health() -> impl IntoResponse {
-    Json(serde_json::json!({
+/// `GET /health`: unauthenticated liveness probe used by clients (and the
+/// mobile companion) before pairing. Deliberately minimal: no model names,
+/// paths or anything secret.
+pub async fn health(State(provider): State<Arc<dyn InferenceProvider>>) -> impl IntoResponse {
+    Json(health_body(provider.is_chat_ready().await))
+}
+
+fn health_body(model_loaded: bool) -> serde_json::Value {
+    serde_json::json!({
         "status": "ok",
-        "service": "clowd-api"
-    }))
+        "kind": "clowd",
+        "service": "clowd-api",
+        "version": env!("CARGO_PKG_VERSION"),
+        "model_loaded": model_loaded
+    })
 }
 
 pub async fn root() -> impl IntoResponse {
@@ -669,6 +679,15 @@ pub async fn ollama_generate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_has_the_pairing_spec_fields() {
+        let h = health_body(true);
+        assert_eq!(h["status"], "ok");
+        assert_eq!(h["kind"], "clowd");
+        assert_eq!(h["model_loaded"], true);
+        assert!(h["version"].as_str().is_some_and(|v| !v.is_empty()));
+    }
 
     #[test]
     fn content_parts_are_flattened() {

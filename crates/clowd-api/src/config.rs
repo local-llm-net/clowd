@@ -12,6 +12,10 @@ pub struct ApiServerConfig {
     pub port: u16,
     /// Host to bind to (default: 127.0.0.1).
     pub host: String,
+    /// Further addresses to listen on, on the same port (e.g. the Tailscale
+    /// IP next to 127.0.0.1). Empty by default.
+    #[serde(default)]
+    pub extra_hosts: Vec<String>,
     /// Bearer-token for authentication. `None` = no auth (open).
     #[serde(default)]
     pub api_key: Option<String>,
@@ -39,6 +43,7 @@ impl Default for ApiServerConfig {
             enabled: false,
             port: DEFAULT_PORT,
             host: "127.0.0.1".to_string(),
+            extra_hosts: Vec::new(),
             api_key: None,
             cors_origins: default_cors_origins(),
         }
@@ -46,9 +51,29 @@ impl Default for ApiServerConfig {
 }
 
 impl ApiServerConfig {
-    /// `http://host:port`
+    /// `http://host:port` as seen from this machine. A wildcard bind
+    /// (`0.0.0.0` / `::`) is reported as `127.0.0.1`, which it includes.
     pub fn endpoint(&self) -> String {
-        format!("http://{}:{}", self.host, self.port)
+        let host = strip_brackets(&self.host);
+        let host = match host.parse::<std::net::IpAddr>() {
+            Ok(ip) if ip.is_unspecified() => "127.0.0.1".to_string(),
+            Ok(std::net::IpAddr::V6(v6)) => format!("[{}]", v6),
+            _ => host.to_string(),
+        };
+        format!("http://{}:{}", host, self.port)
+    }
+
+    /// Every address the server listens on: `host` followed by
+    /// `extra_hosts`, without duplicates or blanks.
+    pub fn bind_hosts(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for h in std::iter::once(&self.host).chain(self.extra_hosts.iter()) {
+            let h = strip_brackets(h.trim()).to_string();
+            if !h.is_empty() && !out.contains(&h) {
+                out.push(h);
+            }
+        }
+        out
     }
 
     /// `http://host:port/v1` — OpenAI / Anthropic share this prefix.
@@ -98,15 +123,24 @@ impl ApiServerConfig {
             })
     }
 
-    /// Whether the bind address is loopback-only.
+    /// Whether every bind address is loopback-only.
     pub fn is_loopback(&self) -> bool {
-        let host = self.host.trim_start_matches('[').trim_end_matches(']');
-        host == "localhost"
-            || host
-                .parse::<std::net::IpAddr>()
-                .map(|ip| ip.is_loopback())
-                .unwrap_or(false)
+        self.bind_hosts().iter().all(|h| host_is_loopback(h))
     }
+}
+
+fn strip_brackets(host: &str) -> &str {
+    host.trim_start_matches('[').trim_end_matches(']')
+}
+
+/// `localhost`, `127.x.y.z` or `::1`.
+pub fn host_is_loopback(host: &str) -> bool {
+    let host = strip_brackets(host);
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -143,5 +177,24 @@ mod tests {
         assert!(!c.is_loopback());
         c.host = "::1".into();
         assert!(c.is_loopback());
+        c.host = "127.0.0.1".into();
+        c.extra_hosts = vec!["100.101.102.103".into()];
+        assert!(!c.is_loopback());
+    }
+
+    #[test]
+    fn bind_hosts_and_endpoint() {
+        let c = ApiServerConfig {
+            host: "0.0.0.0".into(),
+            extra_hosts: vec!["0.0.0.0".into(), " ".into(), "[::1]".into()],
+            ..Default::default()
+        };
+        assert_eq!(c.bind_hosts(), vec!["0.0.0.0", "::1"]);
+        assert_eq!(c.endpoint(), "http://127.0.0.1:11435");
+        let c = ApiServerConfig {
+            host: "::1".into(),
+            ..Default::default()
+        };
+        assert_eq!(c.endpoint(), "http://[::1]:11435");
     }
 }
