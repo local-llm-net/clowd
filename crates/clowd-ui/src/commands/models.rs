@@ -12,9 +12,9 @@ use crate::state::{AppState, DefaultModelConfig};
 
 // Re-import from the models module (not commands::models)
 use crate::models::catalog::{
-    get_catalog, get_compatibility, get_default_chat_model,
-    get_default_embedding_model, get_default_vision_model, get_models_by_type,
-    CatalogModel, CompatibilityTier, ModelType, SizeTier,
+    get_catalog, get_compatibility, get_default_chat_model, get_default_embedding_model,
+    get_default_vision_model, get_models_by_type, CatalogModel, CompatibilityTier, ModelType,
+    SizeTier,
 };
 use crate::models::manager::ModelManager;
 
@@ -55,11 +55,10 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
         let path = entry.path();
         if path.extension().map(|e| e == "gguf").unwrap_or(false) {
             if let Some(name) = path.file_stem().and_then(|n| n.to_str()) {
-                let size = std::fs::metadata(path)
-                    .map(|m| m.len())
-                    .unwrap_or(0);
+                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
 
-                let is_loaded = loaded_name.as_ref()
+                let is_loaded = loaded_name
+                    .as_ref()
                     .map(|n| n == name || path.to_string_lossy().contains(n))
                     .unwrap_or(false);
 
@@ -67,7 +66,11 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
                     id: path.to_string_lossy().to_string(),
                     name: name.to_string(),
                     size: format_file_size(size),
-                    status: if is_loaded { ModelStatus::Loaded } else { ModelStatus::Ready },
+                    status: if is_loaded {
+                        ModelStatus::Loaded
+                    } else {
+                        ModelStatus::Ready
+                    },
                     compatibility: "Compatible".to_string(),
                     download_progress: None,
                 });
@@ -87,13 +90,19 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
                 continue;
             }
             let name = ollama_display_name(&cached.name, &cached.tag);
-            let size = std::fs::metadata(&cached.gguf_path).map(|m| m.len()).unwrap_or(0);
+            let size = std::fs::metadata(&cached.gguf_path)
+                .map(|m| m.len())
+                .unwrap_or(0);
             let is_loaded = loaded_name.as_deref() == Some(name.as_str());
             models.push(ModelInfo {
                 id,
                 name,
                 size: format_file_size(size),
-                status: if is_loaded { ModelStatus::Loaded } else { ModelStatus::Ready },
+                status: if is_loaded {
+                    ModelStatus::Loaded
+                } else {
+                    ModelStatus::Ready
+                },
                 compatibility: "Compatible".to_string(),
                 download_progress: None,
             });
@@ -116,7 +125,11 @@ fn ollama_display_name(name: &str, tag: &str) -> String {
 /// otherwise the file stem.
 fn model_display_name(path: &std::path::Path) -> String {
     if let Ok(client) = mullama::daemon::OllamaClient::new() {
-        if let Some(m) = client.list_cached().into_iter().find(|m| m.gguf_path == path) {
+        if let Some(m) = client
+            .list_cached()
+            .into_iter()
+            .find(|m| m.gguf_path == path)
+        {
             return ollama_display_name(&m.name, &m.tag);
         }
     }
@@ -171,11 +184,10 @@ pub async fn load_model_path(
 
 /// Load a model
 #[tauri::command]
-pub async fn load_model(
-    state: State<'_, Arc<AppState>>,
-    model_path: String,
-) -> CommandResult<()> {
-    load_model_path(state.inner(), &model_path, true).await.map(|_| ())
+pub async fn load_model(state: State<'_, Arc<AppState>>, model_path: String) -> CommandResult<()> {
+    load_model_path(state.inner(), &model_path, true)
+        .await
+        .map(|_| ())
 }
 
 /// Unload the current model
@@ -212,7 +224,7 @@ pub async fn download_model(
     model_id: String,
     quantization: String,
 ) -> CommandResult<String> {
-    use clowd_inference::{ModelCatalog, DownloadProgress};
+    use clowd_inference::{DownloadProgress, ModelCatalog};
     use tokio::sync::mpsc;
 
     tracing::info!("Downloading model: {} ({})", model_id, quantization);
@@ -230,29 +242,36 @@ pub async fn download_model(
     // Spawn task to forward progress events
     tokio::spawn(async move {
         while let Some(progress) = rx.recv().await {
-            let _ = window_clone.emit("model:download", DownloadProgressEvent {
-                model_id: model_id_clone.clone(),
-                downloaded_bytes: progress.bytes_downloaded,
-                total_bytes: progress.total_bytes,
-                percentage: progress.percentage,
-            });
+            let _ = window_clone.emit(
+                "model:download",
+                DownloadProgressEvent {
+                    model_id: model_id_clone.clone(),
+                    downloaded_bytes: progress.bytes_downloaded,
+                    total_bytes: progress.total_bytes,
+                    percentage: progress.percentage,
+                },
+            );
         }
     });
 
     // Create catalog and download
     let mut catalog = ModelCatalog::new(state.models_dir.clone());
 
-    let installed = catalog.download_model(&model_id, &quantization, Some(tx))
+    let installed = catalog
+        .download_model(&model_id, &quantization, Some(tx))
         .await
         .map_err(|e| CommandError::inference(e.to_string()))?;
 
     // Emit completion event
-    let _ = window.emit("model:download", DownloadProgressEvent {
-        model_id: model_id.clone(),
-        downloaded_bytes: 0,
-        total_bytes: 0,
-        percentage: 100.0,
-    });
+    let _ = window.emit(
+        "model:download",
+        DownloadProgressEvent {
+            model_id: model_id.clone(),
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            percentage: 100.0,
+        },
+    );
 
     Ok(installed.local_path)
 }
@@ -323,7 +342,9 @@ impl From<&CatalogModel> for CatalogModelInfo {
 
 /// Get the curated model catalog
 #[tauri::command]
-pub async fn get_model_catalog(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<CatalogModelInfo>> {
+pub async fn get_model_catalog(
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<Vec<CatalogModelInfo>> {
     let catalog = get_catalog();
     let manager = state.model_manager.read().await;
     let budget = manager.budget();
@@ -401,7 +422,9 @@ pub struct ManagerStatsInfo {
 
 /// Get model manager statistics
 #[tauri::command]
-pub async fn get_model_manager_stats(state: State<'_, Arc<AppState>>) -> CommandResult<ManagerStatsInfo> {
+pub async fn get_model_manager_stats(
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<ManagerStatsInfo> {
     let manager = state.model_manager.read().await;
     let stats = manager.get_stats();
 
@@ -446,7 +469,9 @@ pub struct LoadedModelInfo {
 
 /// Get all currently loaded models
 #[tauri::command]
-pub async fn get_loaded_models(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<LoadedModelInfo>> {
+pub async fn get_loaded_models(
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<Vec<LoadedModelInfo>> {
     let manager = state.model_manager.read().await;
 
     let models: Vec<LoadedModelInfo> = manager
@@ -581,6 +606,10 @@ pub async fn pull_ollama_model(
         },
     );
 
-    tracing::info!("Model pulled successfully: {} -> {}", ollama_name, gguf_path);
+    tracing::info!(
+        "Model pulled successfully: {} -> {}",
+        ollama_name,
+        gguf_path
+    );
     Ok(gguf_path)
 }

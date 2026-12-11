@@ -16,9 +16,9 @@ mod state;
 mod utils;
 
 use std::sync::Arc;
-use tauri::{Emitter, Manager};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
+use tauri::{Emitter, Manager};
 use tokio::sync::RwLock;
 use tracing::info;
 
@@ -135,7 +135,10 @@ fn main() {
     let engine = runtime.block_on(async { InferenceEngine::new() });
     engine.set_runtime_options(settings.runtime_options());
     let engine = Arc::new(RwLock::new(engine));
-    info!("Inference engine initialized ({:?})", settings.runtime_options());
+    info!(
+        "Inference engine initialized ({:?})",
+        settings.runtime_options()
+    );
 
     // Initialize scripting engine
     let scripting = Arc::new(ScriptingEngine::new(engine.clone()));
@@ -188,10 +191,10 @@ fn main() {
     // servers are added by config; actual MCP child processes are spawned
     // lazily in a background task below.
     {
-        use std::sync::Arc as StdArc;
         use clowd_tools::{
             Calculator, CodeStructureTool, FetchUrlTool, FileTools, McpServerConfig, WebSearchTool,
         };
+        use std::sync::Arc as StdArc;
         let mut tools = runtime.block_on(async { app_state.tools.write().await });
         // Tree-sitter code-structure tool: always available to coding models.
         tools.register_builtin(StdArc::new(CodeStructureTool::new()));
@@ -298,26 +301,24 @@ fn main() {
                 .icon(app.default_window_icon().unwrap().clone())
                 .icon_as_template(true)
                 .menu(&tray_menu)
-                .on_menu_event(move |app, event| {
-                    match event.id().as_ref() {
-                        "show" => {
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
+                .on_menu_event(move |app, event| match event.id().as_ref() {
+                    "show" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
                         }
-                        "new_chat" => {
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                                let _ = window.emit("tray:new-conversation", ());
-                            }
-                        }
-                        "quit" => {
-                            app.exit(0);
-                        }
-                        _ => {}
                     }
+                    "new_chat" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                            let _ = window.emit("tray:new-conversation", ());
+                        }
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     if matches!(event, tauri::tray::TrayIconEvent::Click { .. }) {
@@ -349,7 +350,10 @@ fn main() {
                 let settings = state.settings.read().await.clone();
                 if settings.api.api_enabled {
                     match commands::settings::apply_settings(&state, &settings).await {
-                        Ok(()) => info!("API server listening on {}", settings.api_config().endpoint()),
+                        Ok(()) => info!(
+                            "API server listening on {}",
+                            settings.api_config().endpoint()
+                        ),
                         Err(e) => tracing::warn!("API server did not start: {}", e),
                     }
                 }

@@ -6,7 +6,9 @@ pub mod embedding;
 pub mod model;
 
 pub use catalog::{DownloadProgress, InstalledModel, ModelCatalog, ModelInfo};
-pub use chat::{ChatEngine, ChatMessage, ChatRequest, ChatResponse, FinishReason, Role, StreamToken};
+pub use chat::{
+    ChatEngine, ChatMessage, ChatRequest, ChatResponse, FinishReason, Role, StreamToken,
+};
 pub use embedding::{EmbeddingEngine, DEFAULT_POTION_MODEL};
 pub use model::{
     ChatToken, ChatTurn, GenerationOutput, GenerationStats, InferenceEngine, KvCachePrecision,

@@ -46,11 +46,11 @@ impl ChunkingConfig {
             chunk_size: 1000,
             chunk_overlap: 100,
             separators: vec![
-                "\n\n".to_string(),   // Function/class breaks
-                "\n".to_string(),     // Line breaks
-                "}\n".to_string(),    // Block ends
-                ";\n".to_string(),    // Statement ends
-                " ".to_string(),      // Words
+                "\n\n".to_string(), // Function/class breaks
+                "\n".to_string(),   // Line breaks
+                "}\n".to_string(),  // Block ends
+                ";\n".to_string(),  // Statement ends
+                " ".to_string(),    // Words
             ],
             min_chunk_size: 100,
         }
@@ -88,11 +88,7 @@ impl ChunkingConfig {
 ///
 /// Uses recursive character text splitting to create overlapping chunks
 /// that respect natural text boundaries.
-pub fn chunk_text(
-    document_id: DocumentId,
-    text: &str,
-    config: &ChunkingConfig,
-) -> Vec<Chunk> {
+pub fn chunk_text(document_id: DocumentId, text: &str, config: &ChunkingConfig) -> Vec<Chunk> {
     let text = text.trim();
     if text.is_empty() {
         return vec![];
@@ -290,7 +286,8 @@ mod tests {
             ..Default::default()
         };
 
-        let text = "First sentence here. Second sentence here. Third sentence here. Fourth sentence.";
+        let text =
+            "First sentence here. Second sentence here. Third sentence here. Fourth sentence.";
 
         let chunks = chunk_text(doc_id, text, &config);
 

@@ -357,7 +357,10 @@ mod tests {
         let toml_str = toml::to_string_pretty(&config).unwrap();
         let parsed: Config = toml::from_str(&toml_str).unwrap();
 
-        assert_eq!(config.inference.default_context_size, parsed.inference.default_context_size);
+        assert_eq!(
+            config.inference.default_context_size,
+            parsed.inference.default_context_size
+        );
         assert_eq!(config.inference.temperature, parsed.inference.temperature);
         assert_eq!(config.chunking.chunk_size, parsed.chunking.chunk_size);
     }

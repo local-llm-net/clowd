@@ -13,8 +13,8 @@ use clowd_core::{ClowdError, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::process::Stdio;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{oneshot, Mutex};
@@ -97,7 +97,8 @@ struct McpConnection {
     name: String,
     stdin: Mutex<ChildStdin>,
     next_id: AtomicU64,
-    pending: Arc<Mutex<HashMap<u64, oneshot::Sender<std::result::Result<serde_json::Value, String>>>>>,
+    pending:
+        Arc<Mutex<HashMap<u64, oneshot::Sender<std::result::Result<serde_json::Value, String>>>>>,
     tools: Vec<ToolDefinition>,
     #[allow(dead_code)]
     child: Mutex<Child>,
@@ -115,13 +116,16 @@ impl McpConnection {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let mut child = cmd.spawn().map_err(|e| format!("spawn {}: {}", config.command, e))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("spawn {}: {}", config.command, e))?;
         let stdin = child.stdin.take().ok_or_else(|| "no stdin".to_string())?;
         let stdout = child.stdout.take().ok_or_else(|| "no stdout".to_string())?;
         let stderr = child.stderr.take();
 
-        let pending: Arc<Mutex<HashMap<u64, oneshot::Sender<std::result::Result<serde_json::Value, String>>>>> =
-            Arc::new(Mutex::new(HashMap::new()));
+        let pending: Arc<
+            Mutex<HashMap<u64, oneshot::Sender<std::result::Result<serde_json::Value, String>>>>,
+        > = Arc::new(Mutex::new(HashMap::new()));
         let pending_for_reader = pending.clone();
         let name_for_reader = config.name.clone();
         tokio::spawn(async move {
@@ -147,7 +151,9 @@ impl McpConnection {
                             }
                         }
                     }
-                    Err(e) => warn!(server = %name_for_reader, "bad JSON-RPC frame: {} | {}", e, line),
+                    Err(e) => {
+                        warn!(server = %name_for_reader, "bad JSON-RPC frame: {} | {}", e, line)
+                    }
                 }
             }
             debug!(server = %name_for_reader, "stdout closed");
@@ -180,7 +186,12 @@ impl McpConnection {
         params: Option<serde_json::Value>,
     ) -> std::result::Result<serde_json::Value, String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let req = JsonRpcRequest { jsonrpc: "2.0", id, method, params };
+        let req = JsonRpcRequest {
+            jsonrpc: "2.0",
+            id,
+            method,
+            params,
+        };
         let line = serde_json::to_string(&req).map_err(|e| e.to_string())? + "\n";
 
         let (tx, rx) = oneshot::channel();
@@ -230,7 +241,11 @@ impl McpConnection {
             .unwrap_or_default();
         let mut tools = Vec::with_capacity(arr.len());
         for t in arr {
-            let name = t.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let name = t
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             if name.is_empty() {
                 continue;
             }
@@ -242,7 +257,11 @@ impl McpConnection {
             let parameters = t.get("inputSchema").cloned().unwrap_or(serde_json::json!({
                 "type": "object", "properties": {}
             }));
-            tools.push(ToolDefinition { name, description, parameters });
+            tools.push(ToolDefinition {
+                name,
+                description,
+                parameters,
+            });
         }
         self.tools = tools;
         Ok(())
@@ -256,7 +275,10 @@ impl McpConnection {
         let params = serde_json::json!({ "name": name, "arguments": arguments });
         let resp = self.rpc("tools/call", Some(params)).await?;
         // MCP returns `{ content: [{type, text, ...}], isError? }`
-        let is_error = resp.get("isError").and_then(|v| v.as_bool()).unwrap_or(false);
+        let is_error = resp
+            .get("isError")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
         let mut body = String::new();
         if let Some(arr) = resp.get("content").and_then(|v| v.as_array()) {
             for item in arr {
@@ -275,7 +297,11 @@ impl McpConnection {
 
         Ok(ToolResult {
             success: !is_error,
-            content: if is_error { String::new() } else { body.clone() },
+            content: if is_error {
+                String::new()
+            } else {
+                body.clone()
+            },
             error: if is_error { Some(body) } else { None },
         })
     }

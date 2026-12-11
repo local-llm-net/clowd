@@ -117,7 +117,10 @@ impl ApiServer {
     }
 
     pub fn is_running(&self) -> bool {
-        self.handle.as_ref().map(|h| !h.is_finished()).unwrap_or(false)
+        self.handle
+            .as_ref()
+            .map(|h| !h.is_finished())
+            .unwrap_or(false)
     }
 
     pub fn endpoint(&self) -> Option<String> {
@@ -151,7 +154,9 @@ impl ApiServer {
             .route("/api/generate", post(handlers::ollama_generate))
             .with_state(provider.clone())
             .layer(middleware::from_fn_with_state(
-                AuthState { api_key: self.config.api_key.clone() },
+                AuthState {
+                    api_key: self.config.api_key.clone(),
+                },
                 require_auth,
             ));
 
@@ -179,7 +184,10 @@ fn build_cors(config: &ApiServerConfig) -> CorsLayer {
         .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
         .allow_headers(Any)
         .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
-            origin.to_str().map(|o| matcher.origin_allowed(o)).unwrap_or(false)
+            origin
+                .to_str()
+                .map(|o| matcher.origin_allowed(o))
+                .unwrap_or(false)
         }))
 }
 

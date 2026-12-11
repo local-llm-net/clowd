@@ -228,7 +228,9 @@ impl ModelCatalog {
         let gguf_file = gguf_files
             .iter()
             .find(|f| {
-                f.filename.to_lowercase().contains(&quantization.to_lowercase())
+                f.filename
+                    .to_lowercase()
+                    .contains(&quantization.to_lowercase())
                     || f.filename == model.hf_file
             })
             .or_else(|| gguf_files.first())
@@ -242,21 +244,21 @@ impl ModelCatalog {
 
         // Set up progress callback
         let model_id_clone = model_id.to_string();
-        let progress_callback: Option<mullama::hf::ProgressCallback> =
-            if let Some(tx) = progress_tx {
-                Some(Box::new(move |hf_progress: HFDownloadProgress| {
-                    let progress = DownloadProgress {
-                        model_id: model_id_clone.clone(),
-                        bytes_downloaded: hf_progress.downloaded,
-                        total_bytes: hf_progress.total,
-                        percentage: hf_progress.percentage(),
-                    };
-                    // Try to send, ignore if receiver dropped
-                    let _ = tx.blocking_send(progress);
-                }))
-            } else {
-                None
-            };
+        let progress_callback: Option<mullama::hf::ProgressCallback> = if let Some(tx) = progress_tx
+        {
+            Some(Box::new(move |hf_progress: HFDownloadProgress| {
+                let progress = DownloadProgress {
+                    model_id: model_id_clone.clone(),
+                    bytes_downloaded: hf_progress.downloaded,
+                    total_bytes: hf_progress.total,
+                    percentage: hf_progress.percentage(),
+                };
+                // Try to send, ignore if receiver dropped
+                let _ = tx.blocking_send(progress);
+            }))
+        } else {
+            None
+        };
 
         // Download the file
         let local_path = self
@@ -303,16 +305,26 @@ impl ModelCatalog {
                 .unwrap_or("unknown");
 
             // Check if already tracked
-            if !self.installed.iter().any(|m| m.local_path == path.to_string_lossy()) {
+            if !self
+                .installed
+                .iter()
+                .any(|m| m.local_path == path.to_string_lossy())
+            {
                 // Create a basic entry for untracked local models
                 let info = ModelInfo {
                     id: filename.to_string(),
                     name: filename.to_string(),
                     hf_repo: "local".to_string(),
-                    hf_file: path.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                    hf_file: path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string(),
                     model_type: ModelType::Chat,
                     size_bytes: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
-                    ram_required: std::fs::metadata(&path).map(|m| m.len() + m.len() / 4).unwrap_or(0),
+                    ram_required: std::fs::metadata(&path)
+                        .map(|m| m.len() + m.len() / 4)
+                        .unwrap_or(0),
                     quantizations: vec![],
                     tags: vec!["local".to_string()],
                     description: Some("Locally installed model".to_string()),

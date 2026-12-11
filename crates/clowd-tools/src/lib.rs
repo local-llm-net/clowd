@@ -10,6 +10,6 @@ pub use builtin::{
     Calculator, FetchUrlTool, FileReadTool, FileTools, FileWriteTool, WebSearchTool,
 };
 pub use mcp::{McpClient, McpServerConfig, Tool, ToolCall, ToolDefinition, ToolResult};
-pub use treesitter::CodeStructureTool;
 pub use parser::{parse_tool_calls, ParsedToolCall};
 pub use registry::ToolRegistry;
+pub use treesitter::CodeStructureTool;

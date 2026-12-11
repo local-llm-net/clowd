@@ -61,7 +61,9 @@ pub struct VSCodeInstructions {
 
 /// Get API server status
 #[tauri::command]
-pub async fn get_api_server_status(state: State<'_, Arc<AppState>>) -> CommandResult<ApiServerStatus> {
+pub async fn get_api_server_status(
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<ApiServerStatus> {
     let server: tokio::sync::RwLockReadGuard<'_, ApiServer> = state.api_server.read().await;
     let config = server.config();
 
@@ -85,9 +87,9 @@ async fn update_api_settings(
         edit(&mut guard.api);
         guard.clone()
     };
-    settings
-        .save(&state.data_dir)
-        .map_err(|e| crate::error::CommandError::internal(format!("Failed to write settings: {}", e)))?;
+    settings.save(&state.data_dir).map_err(|e| {
+        crate::error::CommandError::internal(format!("Failed to write settings: {}", e))
+    })?;
     crate::commands::settings::apply_settings(state, &settings).await
 }
 
@@ -111,7 +113,9 @@ pub async fn stop_api_server(state: State<'_, Arc<AppState>>) -> CommandResult<(
 
 /// Get API server configuration
 #[tauri::command]
-pub async fn get_api_server_config(state: State<'_, Arc<AppState>>) -> CommandResult<ApiServerConfig> {
+pub async fn get_api_server_config(
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<ApiServerConfig> {
     let server: tokio::sync::RwLockReadGuard<'_, ApiServer> = state.api_server.read().await;
     Ok(server.config().clone())
 }

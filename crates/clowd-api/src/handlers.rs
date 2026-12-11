@@ -30,7 +30,10 @@ fn current_timestamp() -> u64 {
 }
 
 fn generate_id() -> String {
-    format!("chatcmpl-{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
+    format!(
+        "chatcmpl-{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..12]
+    )
 }
 
 /// JSON body extractor that, like Ollama, does not insist on a
@@ -51,7 +54,9 @@ where
             .map_err(IntoResponse::into_response)?;
         serde_json::from_slice(&bytes)
             .map(LenientJson)
-            .map_err(|e| ApiError::invalid_request(format!("invalid JSON body: {}", e)).into_response())
+            .map_err(|e| {
+                ApiError::invalid_request(format!("invalid JSON body: {}", e)).into_response()
+            })
     }
 }
 
@@ -170,7 +175,11 @@ pub async fn chat_completions(
         presence_penalty: request.presence_penalty,
         frequency_penalty: request.frequency_penalty,
         seed: request.seed,
-        stop: request.stop.clone().map(StopSpec::into_vec).unwrap_or_default(),
+        stop: request
+            .stop
+            .clone()
+            .map(StopSpec::into_vec)
+            .unwrap_or_default(),
     };
 
     let stream = match provider.chat(to_messages(&request.messages), params).await {
@@ -211,7 +220,13 @@ fn openai_usage(usage: &GenUsage) -> Usage {
     }
 }
 
-fn chunk_event(id: &str, created: u64, model: &str, delta: DeltaContent, finish: Option<String>) -> Event {
+fn chunk_event(
+    id: &str,
+    created: u64,
+    model: &str,
+    delta: DeltaContent,
+    finish: Option<String>,
+) -> Event {
     let chunk = ChatCompletionChunk {
         id: id.to_string(),
         object: "chat.completion.chunk".into(),
@@ -237,7 +252,10 @@ fn streaming_chat_response(
         &id,
         created,
         &model,
-        DeltaContent { role: Some("assistant".into()), content: None },
+        DeltaContent {
+            role: Some("assistant".into()),
+            content: None,
+        },
         None,
     );
     let body = ReceiverStream::new(receiver).filter_map(move |item| {
@@ -246,7 +264,10 @@ fn streaming_chat_response(
                 &id,
                 created,
                 &model,
-                DeltaContent { role: None, content: Some(token) },
+                DeltaContent {
+                    role: None,
+                    content: Some(token),
+                },
                 None,
             )),
             StreamItem::Done(usage) => Some(chunk_event(
@@ -267,8 +288,12 @@ fn streaming_chat_response(
     });
     let done = stream::once(async { Ok::<_, Infallible>(Event::default().data("[DONE]")) });
 
-    Sse::new(stream::once(async move { Ok(role) }).chain(body).chain(done))
-        .keep_alive(KeepAlive::default())
+    Sse::new(
+        stream::once(async move { Ok(role) })
+            .chain(body)
+            .chain(done),
+    )
+    .keep_alive(KeepAlive::default())
 }
 
 // ----- OpenAI: Text completions -----
@@ -280,7 +305,10 @@ pub async fn completions(
     if !provider.is_chat_ready().await {
         return ApiError::model_not_loaded().into_response();
     }
-    let model_name = provider.loaded_model().await.unwrap_or_else(|| "clowd".into());
+    let model_name = provider
+        .loaded_model()
+        .await
+        .unwrap_or_else(|| "clowd".into());
     let prompt = match request.prompt {
         StopSpec::One(p) => p,
         StopSpec::Many(v) => v.into_iter().next().unwrap_or_default(),
@@ -338,14 +366,19 @@ pub async fn embeddings(
                 embedding,
                 index: i,
             }),
-            Err(e) => return ApiError::internal(format!("Embedding failed: {}", e)).into_response(),
+            Err(e) => {
+                return ApiError::internal(format!("Embedding failed: {}", e)).into_response()
+            }
         }
     }
     Json(EmbeddingResponse {
         object: "list".into(),
         data,
         model: "clowd-embed".into(),
-        usage: EmbeddingUsage { prompt_tokens: 0, total_tokens: 0 },
+        usage: EmbeddingUsage {
+            prompt_tokens: 0,
+            total_tokens: 0,
+        },
     })
     .into_response()
 }
@@ -359,7 +392,10 @@ pub async fn anthropic_messages(
     if !provider.is_chat_ready().await {
         return ApiError::model_not_loaded().into_response();
     }
-    let model_name = provider.loaded_model().await.unwrap_or_else(|| "clowd".into());
+    let model_name = provider
+        .loaded_model()
+        .await
+        .unwrap_or_else(|| "clowd".into());
 
     let mut messages = Vec::with_capacity(request.messages.len() + 1);
     if let Some(system) = &request.system {
@@ -519,9 +555,15 @@ pub async fn ollama_chat(
     if !provider.is_chat_ready().await {
         return ApiError::model_not_loaded().into_response();
     }
-    let model_name = provider.loaded_model().await.unwrap_or_else(|| "clowd".into());
+    let model_name = provider
+        .loaded_model()
+        .await
+        .unwrap_or_else(|| "clowd".into());
     let stream = match provider
-        .chat(to_messages(&request.messages), ollama_params(request.options))
+        .chat(
+            to_messages(&request.messages),
+            ollama_params(request.options),
+        )
         .await
     {
         Ok(s) => s,
@@ -572,7 +614,10 @@ pub async fn ollama_generate(
     if !provider.is_chat_ready().await {
         return ApiError::model_not_loaded().into_response();
     }
-    let model_name = provider.loaded_model().await.unwrap_or_else(|| "clowd".into());
+    let model_name = provider
+        .loaded_model()
+        .await
+        .unwrap_or_else(|| "clowd".into());
     let params = ollama_params(request.options);
     let result = if request.raw {
         provider.complete(request.prompt, params).await
@@ -634,7 +679,8 @@ mod tests {
         .unwrap();
         assert_eq!(m.text(), "a\nb");
         let m: InputMessage =
-            serde_json::from_value(serde_json::json!({"role": "assistant", "content": null})).unwrap();
+            serde_json::from_value(serde_json::json!({"role": "assistant", "content": null}))
+                .unwrap();
         assert_eq!(m.text(), "");
     }
 
@@ -657,7 +703,10 @@ mod tests {
         let r: OllamaChatRequest =
             serde_json::from_value(serde_json::json!({"model": "m", "messages": []})).unwrap();
         assert!(r.stream);
-        let p = ollama_params(Some(OllamaOptions { num_predict: Some(-1), ..Default::default() }));
+        let p = ollama_params(Some(OllamaOptions {
+            num_predict: Some(-1),
+            ..Default::default()
+        }));
         assert_eq!(p.max_tokens, None);
     }
 }

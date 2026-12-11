@@ -127,7 +127,11 @@ impl InferenceProvider for AppStateProvider {
         // Models pulled from the Ollama registry (mullama's cache).
         if let Ok(client) = mullama::daemon::OllamaClient::new() {
             for m in client.list_cached() {
-                let id = if m.name.contains(':') { m.name.clone() } else { format!("{}:{}", m.name, m.tag) };
+                let id = if m.name.contains(':') {
+                    m.name.clone()
+                } else {
+                    format!("{}:{}", m.name, m.tag)
+                };
                 if m.gguf_path.exists() && seen.insert(id.clone()) {
                     out.push(id);
                 }
@@ -142,7 +146,9 @@ impl InferenceProvider for AppStateProvider {
         params: GenerationParams,
     ) -> ProviderResult<GenerationStream> {
         if messages.is_empty() {
-            return Err(ProviderError::InvalidRequest("messages must not be empty".into()));
+            return Err(ProviderError::InvalidRequest(
+                "messages must not be empty".into(),
+            ));
         }
         let options = self.sampling(&params).await;
         let turns = messages
@@ -157,7 +163,11 @@ impl InferenceProvider for AppStateProvider {
         Ok(adapt(rx))
     }
 
-    async fn complete(&self, prompt: String, params: GenerationParams) -> ProviderResult<GenerationStream> {
+    async fn complete(
+        &self,
+        prompt: String,
+        params: GenerationParams,
+    ) -> ProviderResult<GenerationStream> {
         let options = self.sampling(&params).await;
         let engine = self.state.engine.read().await;
         let rx = engine

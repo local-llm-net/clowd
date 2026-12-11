@@ -50,7 +50,12 @@ pub async fn test_mcp_server(
     use clowd_tools::McpClient;
 
     let mut client = McpClient::new();
-    client.add_server(McpServerConfig { name, command, args, env });
+    client.add_server(McpServerConfig {
+        name,
+        command,
+        args,
+        env,
+    });
     client
         .connect_all()
         .await
@@ -68,8 +73,8 @@ pub async fn test_mcp_server(
 /// Call this from the frontend after the user saves new tool settings.
 #[tauri::command]
 pub async fn reload_tools(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
-    use std::sync::Arc as StdArc;
     use clowd_tools::{Calculator, FetchUrlTool, FileTools, ToolRegistry, WebSearchTool};
+    use std::sync::Arc as StdArc;
 
     let settings = state.settings.read().await.tools.clone();
     let data_dir = state.data_dir.clone();

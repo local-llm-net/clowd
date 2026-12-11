@@ -44,7 +44,10 @@ pub struct Message {
 
 impl Message {
     pub fn new(role: impl Into<String>, content: impl Into<String>) -> Self {
-        Self { role: role.into(), content: content.into() }
+        Self {
+            role: role.into(),
+            content: content.into(),
+        }
     }
 }
 
@@ -139,7 +142,11 @@ pub trait InferenceProvider: Send + Sync {
     ) -> ProviderResult<GenerationStream>;
 
     /// Stream a raw text completion (no chat template).
-    async fn complete(&self, prompt: String, params: GenerationParams) -> ProviderResult<GenerationStream>;
+    async fn complete(
+        &self,
+        prompt: String,
+        params: GenerationParams,
+    ) -> ProviderResult<GenerationStream>;
 
     /// Embed a single text into a vector.
     async fn embed(&self, text: &str) -> ProviderResult<Vec<f32>>;

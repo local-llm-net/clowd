@@ -83,7 +83,10 @@ pub async fn search_documents(
     // Metadata for chunks found only by the vector search.
     let mut lookup: HashMap<ChunkId, ChunkMetadata> = HashMap::new();
     let keyword_ids: HashSet<ChunkId> = keyword_results.iter().map(|r| r.chunk_id).collect();
-    if semantic_results.iter().any(|r| !keyword_ids.contains(&r.chunk_id)) {
+    if semantic_results
+        .iter()
+        .any(|r| !keyword_ids.contains(&r.chunk_id))
+    {
         let wanted: HashSet<ChunkId> = semantic_results.iter().map(|r| r.chunk_id).collect();
         let docs = state
             .storage
@@ -106,9 +109,10 @@ pub async fn search_documents(
         }
     }
 
-    let merged = HybridRetriever::new(config).merge_results(keyword_results, semantic_results, |id| {
-        lookup.get(&id).cloned()
-    });
+    let merged =
+        HybridRetriever::new(config).merge_results(keyword_results, semantic_results, |id| {
+            lookup.get(&id).cloned()
+        });
 
     Ok(merged
         .into_iter()
@@ -137,10 +141,13 @@ pub async fn retrieve_context(
 ) -> CommandResult<Vec<RagContextItem>> {
     let results = search_documents(state, query, top_k).await?;
 
-    Ok(results.into_iter().map(|r| RagContextItem {
-        document_title: r.document_title,
-        chunk_text: r.chunk_text,
-        score: r.score,
-        match_type: r.match_type,
-    }).collect())
+    Ok(results
+        .into_iter()
+        .map(|r| RagContextItem {
+            document_title: r.document_title,
+            chunk_text: r.chunk_text,
+            score: r.score,
+            match_type: r.match_type,
+        })
+        .collect())
 }

@@ -79,7 +79,10 @@ impl ScriptingEngine {
             .join("clowd")
             .join(SCRIPTS_DIR);
 
-        info!("ScriptingEngine initialized, scripts dir: {:?}", scripts_dir);
+        info!(
+            "ScriptingEngine initialized, scripts dir: {:?}",
+            scripts_dir
+        );
 
         Self {
             rhai: Arc::new(Mutex::new(rhai)),
@@ -101,7 +104,11 @@ impl ScriptingEngine {
         let mut ctx = self.context.write().await;
         ctx.messages = messages;
         ctx.session_title = session_title;
-        debug!("Context updated: {} messages, title: {}", ctx.messages.len(), ctx.session_title);
+        debug!(
+            "Context updated: {} messages, title: {}",
+            ctx.messages.len(),
+            ctx.session_title
+        );
     }
 
     /// Add a message to the context.

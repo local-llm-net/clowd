@@ -128,7 +128,11 @@ impl ChatEngine {
         let (tokens_used, finish_reason) = match &output.stats {
             Some(s) => (
                 s.completion_tokens,
-                if s.stop_reason == StopReason::Length { FinishReason::Length } else { FinishReason::Stop },
+                if s.stop_reason == StopReason::Length {
+                    FinishReason::Length
+                } else {
+                    FinishReason::Stop
+                },
             ),
             None => (0, FinishReason::Stop),
         };
@@ -169,7 +173,10 @@ impl ChatEngine {
             let item = if tok.is_done && tok.stats.is_none() && tok.text.starts_with("Error") {
                 Err(ClowdError::inference(tok.text))
             } else {
-                Ok(StreamToken { token: tok.text, done: tok.is_done })
+                Ok(StreamToken {
+                    token: tok.text,
+                    done: tok.is_done,
+                })
             };
             Some((item, rx))
         });
@@ -178,7 +185,11 @@ impl ChatEngine {
 
     /// Render messages with the loaded model's chat template.
     pub async fn format_prompt(&self, messages: &[ChatMessage]) -> Result<String> {
-        self.engine.read().await.render_chat_prompt(&to_turns(messages)).await
+        self.engine
+            .read()
+            .await
+            .render_chat_prompt(&to_turns(messages))
+            .await
     }
 }
 
@@ -203,8 +214,14 @@ mod tests {
     #[test]
     fn test_to_turns() {
         let messages = vec![
-            ChatMessage { role: Role::System, content: "You are a helpful assistant.".to_string() },
-            ChatMessage { role: Role::User, content: "Hello!".to_string() },
+            ChatMessage {
+                role: Role::System,
+                content: "You are a helpful assistant.".to_string(),
+            },
+            ChatMessage {
+                role: Role::User,
+                content: "Hello!".to_string(),
+            },
         ];
         let turns = to_turns(&messages);
         assert_eq!(turns[0], ChatTurn::system("You are a helpful assistant."));
@@ -215,7 +232,10 @@ mod tests {
     async fn test_complete_without_model_fails() {
         let engine = ChatEngine::new_standalone();
         let request = ChatRequest {
-            messages: vec![ChatMessage { role: Role::User, content: "hi".into() }],
+            messages: vec![ChatMessage {
+                role: Role::User,
+                content: "hi".into(),
+            }],
             ..Default::default()
         };
         assert!(engine.complete(request).await.is_err());

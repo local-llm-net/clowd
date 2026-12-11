@@ -309,7 +309,11 @@ impl SettingsData {
         if self.privacy.offline_mode {
             self.privacy.offline_mode = false;
         }
-        tracing::info!("Migrated settings from v{} to v{}", self.version, SETTINGS_VERSION);
+        tracing::info!(
+            "Migrated settings from v{} to v{}",
+            self.version,
+            SETTINGS_VERSION
+        );
         self.version = SETTINGS_VERSION;
     }
 
@@ -345,7 +349,11 @@ impl SettingsData {
             top_p: inf.top_p.clamp(0.0, 1.0),
             top_k: inf.top_k as i32,
             min_p: inf.min_p.clamp(0.0, 1.0),
-            repeat_penalty: if inf.repeat_penalty > 0.0 { inf.repeat_penalty } else { 1.0 },
+            repeat_penalty: if inf.repeat_penalty > 0.0 {
+                inf.repeat_penalty
+            } else {
+                1.0
+            },
             ..Default::default()
         }
     }
@@ -390,7 +398,10 @@ impl SettingsData {
                     s
                 }
                 Err(e) => {
-                    tracing::warn!("Failed to parse settings ({}); backing up and using defaults", e);
+                    tracing::warn!(
+                        "Failed to parse settings ({}); backing up and using defaults",
+                        e
+                    );
                     let backup = path.with_extension("json.bak");
                     let _ = std::fs::rename(&path, &backup);
                     Self::default_with_paths(data_dir)
@@ -443,7 +454,10 @@ pub async fn save_settings(
         .save(&state.data_dir)
         .map_err(|e| CommandError::internal(format!("Failed to write settings: {}", e)))?;
     *state.settings.write().await = settings.clone();
-    tracing::info!("Settings saved to {}", SettingsData::path_in(&state.data_dir).display());
+    tracing::info!(
+        "Settings saved to {}",
+        SettingsData::path_in(&state.data_dir).display()
+    );
     apply_settings(state.inner(), &settings).await
 }
 
@@ -451,7 +465,11 @@ pub async fn save_settings(
 /// context is rebuilt on the next generation) and the API server (started,
 /// stopped or restarted to match `api.apiEnabled` and its address/token).
 pub async fn apply_settings(state: &Arc<AppState>, settings: &SettingsData) -> CommandResult<()> {
-    state.engine.read().await.set_runtime_options(settings.runtime_options());
+    state
+        .engine
+        .read()
+        .await
+        .set_runtime_options(settings.runtime_options());
 
     let wanted = settings.api_config();
     let mut server = state.api_server.write().await;

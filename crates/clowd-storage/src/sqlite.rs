@@ -3,8 +3,8 @@
 use crate::migrations::run_migrations;
 use crate::traits::Storage;
 use clowd_core::{
-    ChatSession, Chunk, ChunkId, ClowdError, DocFilter, Document, DocumentId,
-    Job, JobFilter, JobId, Result, SessionId, StoredMessage,
+    ChatSession, Chunk, ChunkId, ClowdError, DocFilter, Document, DocumentId, Job, JobFilter,
+    JobId, Result, SessionId, StoredMessage,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
@@ -33,8 +33,9 @@ impl SqliteStorage {
 
     /// Create an in-memory SQLite storage (for testing).
     pub fn in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()
-            .map_err(|e| ClowdError::storage(format!("Failed to open in-memory database: {}", e)))?;
+        let conn = Connection::open_in_memory().map_err(|e| {
+            ClowdError::storage(format!("Failed to open in-memory database: {}", e))
+        })?;
 
         conn.execute("PRAGMA foreign_keys = ON", [])
             .map_err(|e| ClowdError::storage(format!("Failed to enable foreign keys: {}", e)))?;
@@ -105,7 +106,8 @@ impl Storage for SqliteStorage {
 
     fn list_documents(&self, filter: &DocFilter) -> Result<Vec<Document>> {
         let conn = self.conn.lock().unwrap();
-        let mut sql = "SELECT id, title, source, created_at, updated_at, status FROM documents".to_string();
+        let mut sql =
+            "SELECT id, title, source, created_at, updated_at, status FROM documents".to_string();
         let mut conditions = Vec::new();
 
         if filter.status.is_some() {
@@ -160,8 +162,11 @@ impl Storage for SqliteStorage {
 
     fn delete_document(&self, id: DocumentId) -> Result<()> {
         let conn = self.conn.lock().unwrap();
-        conn.execute("DELETE FROM documents WHERE id = ?1", params![id.to_string()])
-            .map_err(|e| ClowdError::storage(format!("Failed to delete document: {}", e)))?;
+        conn.execute(
+            "DELETE FROM documents WHERE id = ?1",
+            params![id.to_string()],
+        )
+        .map_err(|e| ClowdError::storage(format!("Failed to delete document: {}", e)))?;
         Ok(())
     }
 
@@ -238,7 +243,9 @@ impl Storage for SqliteStorage {
                     id: row.get::<_, String>(0)?.parse().unwrap(),
                     job_type: serde_json::from_str(&row.get::<_, String>(1)?).unwrap(),
                     state: serde_json::from_str(&row.get::<_, String>(2)?).unwrap(),
-                    payload: row.get::<_, Option<String>>(3)?.map(|s| serde_json::from_str(&s).unwrap()),
+                    payload: row
+                        .get::<_, Option<String>>(3)?
+                        .map(|s| serde_json::from_str(&s).unwrap()),
                     created_at: chrono::DateTime::from_timestamp(row.get(4)?, 0)
                         .unwrap()
                         .with_timezone(&chrono::Utc),
@@ -255,7 +262,8 @@ impl Storage for SqliteStorage {
 
     fn list_jobs(&self, filter: &JobFilter) -> Result<Vec<Job>> {
         let conn = self.conn.lock().unwrap();
-        let mut sql = "SELECT id, job_type, state, payload, created_at, updated_at FROM jobs".to_string();
+        let mut sql =
+            "SELECT id, job_type, state, payload, created_at, updated_at FROM jobs".to_string();
         let mut conditions = Vec::new();
         let mut params_vec: Vec<String> = Vec::new();
 
@@ -298,7 +306,9 @@ impl Storage for SqliteStorage {
                     id: row.get::<_, String>(0)?.parse().unwrap(),
                     job_type: serde_json::from_str(&row.get::<_, String>(1)?).unwrap(),
                     state: serde_json::from_str(&row.get::<_, String>(2)?).unwrap(),
-                    payload: row.get::<_, Option<String>>(3)?.map(|s| serde_json::from_str(&s).unwrap()),
+                    payload: row
+                        .get::<_, Option<String>>(3)?
+                        .map(|s| serde_json::from_str(&s).unwrap()),
                     created_at: chrono::DateTime::from_timestamp(row.get(4)?, 0)
                         .unwrap()
                         .with_timezone(&chrono::Utc),
@@ -418,7 +428,7 @@ impl Storage for SqliteStorage {
                  FROM chat_sessions
                  WHERE is_archived = 0
                  ORDER BY updated_at DESC
-                 LIMIT ?1"
+                 LIMIT ?1",
             )
             .map_err(|e| ClowdError::storage(format!("Failed to prepare query: {}", e)))?;
 
@@ -479,7 +489,7 @@ impl Storage for SqliteStorage {
                 "SELECT id, session_id, role, content, created_at, position
                  FROM chat_messages
                  WHERE session_id = ?1
-                 ORDER BY position ASC"
+                 ORDER BY position ASC",
             )
             .map_err(|e| ClowdError::storage(format!("Failed to prepare query: {}", e)))?;
 
@@ -576,7 +586,9 @@ mod tests {
         assert_eq!(messages[1].role, "assistant");
 
         // Update message content
-        storage.update_message_content(&msg2.id, "Updated response!").unwrap();
+        storage
+            .update_message_content(&msg2.id, "Updated response!")
+            .unwrap();
         let messages = storage.get_messages(&session.id).unwrap();
         assert_eq!(messages[1].content, "Updated response!");
 

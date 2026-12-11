@@ -112,7 +112,10 @@ pub struct InputMessage {
 
 impl InputMessage {
     pub fn text(&self) -> String {
-        self.content.as_ref().map(|c| c.to_text()).unwrap_or_default()
+        self.content
+            .as_ref()
+            .map(|c| c.to_text())
+            .unwrap_or_default()
     }
 }
 

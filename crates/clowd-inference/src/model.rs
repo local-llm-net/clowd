@@ -32,11 +32,19 @@ pub struct ChatToken {
 
 impl ChatToken {
     fn text(text: String) -> Self {
-        Self { text, is_done: false, stats: None }
+        Self {
+            text,
+            is_done: false,
+            stats: None,
+        }
     }
 
     fn error(message: String) -> Self {
-        Self { text: message, is_done: true, stats: None }
+        Self {
+            text: message,
+            is_done: true,
+            stats: None,
+        }
     }
 }
 
@@ -90,7 +98,10 @@ pub struct ChatTurn {
 
 impl ChatTurn {
     pub fn new(role: impl Into<String>, content: impl Into<String>) -> Self {
-        Self { role: role.into(), content: content.into() }
+        Self {
+            role: role.into(),
+            content: content.into(),
+        }
     }
     pub fn system(content: impl Into<String>) -> Self {
         Self::new("system", content)
@@ -332,7 +343,10 @@ impl InferenceEngine {
         let templates = match ChatTemplates::new(async_model.model()) {
             Ok(t) => Some(Arc::new(t)),
             Err(e) => {
-                warn!("No usable Jinja chat template ({}); using llama.cpp's built-in", e);
+                warn!(
+                    "No usable Jinja chat template ({}); using llama.cpp's built-in",
+                    e
+                );
                 None
             }
         };
@@ -400,7 +414,13 @@ impl InferenceEngine {
         tokio::task::spawn_blocking(move || {
             let n_ctx = effective_n_ctx(&model, &runtime);
             let reserve = options.max_tokens.min(n_ctx as usize / 2).max(256);
-            let prepared = fit_conversation(&model, templates.as_deref(), &turns, n_ctx as usize, reserve);
+            let prepared = fit_conversation(
+                &model,
+                templates.as_deref(),
+                &turns,
+                n_ctx as usize,
+                reserve,
+            );
             let prepared = match prepared {
                 Ok(p) => p,
                 Err(e) => {
@@ -443,34 +463,60 @@ impl InferenceEngine {
                     return;
                 }
             };
-            run_generation(&session, &model, &runtime, tokens, None, Vec::new(), options, &tx);
+            run_generation(
+                &session,
+                &model,
+                &runtime,
+                tokens,
+                None,
+                Vec::new(),
+                options,
+                &tx,
+            );
         });
 
         Ok(rx)
     }
 
     /// Non-streaming chat completion.
-    pub async fn chat(&self, turns: Vec<ChatTurn>, options: SamplingOptions) -> Result<GenerationOutput> {
+    pub async fn chat(
+        &self,
+        turns: Vec<ChatTurn>,
+        options: SamplingOptions,
+    ) -> Result<GenerationOutput> {
         let rx = self.chat_stream(turns, options).await?;
         collect(rx).await
     }
 
     /// Non-streaming raw completion.
-    pub async fn complete(&self, prompt: &str, options: SamplingOptions) -> Result<GenerationOutput> {
+    pub async fn complete(
+        &self,
+        prompt: &str,
+        options: SamplingOptions,
+    ) -> Result<GenerationOutput> {
         let rx = self.complete_stream(prompt, options).await?;
         collect(rx).await
     }
 
     /// Generate text from a raw prompt (no chat template).
     pub async fn generate(&self, prompt: &str, max_tokens: usize) -> Result<String> {
-        let options = SamplingOptions { max_tokens, ..Default::default() };
+        let options = SamplingOptions {
+            max_tokens,
+            ..Default::default()
+        };
         Ok(self.complete(prompt, options).await?.text)
     }
 
     /// Single-turn chat with default sampling.
     pub async fn generate_chat(&self, user_message: &str, max_tokens: usize) -> Result<String> {
-        let options = SamplingOptions { max_tokens, ..Default::default() };
-        Ok(self.chat(vec![ChatTurn::user(user_message)], options).await?.text)
+        let options = SamplingOptions {
+            max_tokens,
+            ..Default::default()
+        };
+        Ok(self
+            .chat(vec![ChatTurn::user(user_message)], options)
+            .await?
+            .text)
     }
 
     /// Single-turn streaming chat with default sampling.
@@ -479,8 +525,12 @@ impl InferenceEngine {
         user_message: &str,
         max_tokens: usize,
     ) -> Result<mpsc::Receiver<ChatToken>> {
-        let options = SamplingOptions { max_tokens, ..Default::default() };
-        self.chat_stream(vec![ChatTurn::user(user_message)], options).await
+        let options = SamplingOptions {
+            max_tokens,
+            ..Default::default()
+        };
+        self.chat_stream(vec![ChatTurn::user(user_message)], options)
+            .await
     }
 
     /// Unload the current model and free its context.
@@ -524,7 +574,10 @@ async fn collect(mut rx: mpsc::Receiver<ChatToken>) -> Result<GenerationOutput> 
             if tok.stats.is_none() && tok.text.starts_with("Error") {
                 return Err(ClowdError::inference(tok.text));
             }
-            return Ok(GenerationOutput { text, stats: tok.stats });
+            return Ok(GenerationOutput {
+                text,
+                stats: tok.stats,
+            });
         }
         text.push_str(&tok.text);
     }
@@ -551,7 +604,11 @@ struct RenderedChat {
 }
 
 /// Render `turns` to a prompt string.
-fn render_chat(model: &Model, templates: Option<&ChatTemplates>, turns: &[ChatTurn]) -> RenderedChat {
+fn render_chat(
+    model: &Model,
+    templates: Option<&ChatTemplates>,
+    turns: &[ChatTurn],
+) -> RenderedChat {
     if let Some(templates) = templates {
         let messages: Vec<serde_json::Value> = turns
             .iter()
@@ -574,9 +631,16 @@ fn render_chat(model: &Model, templates: Option<&ChatTemplates>, turns: &[ChatTu
             Err(e) => debug!("Jinja chat template failed ({}); falling back", e),
         }
     }
-    let pairs: Vec<(&str, &str)> = turns.iter().map(|t| (t.role.as_str(), t.content.as_str())).collect();
+    let pairs: Vec<(&str, &str)> = turns
+        .iter()
+        .map(|t| (t.role.as_str(), t.content.as_str()))
+        .collect();
     match model.apply_chat_template(None, &pairs, true) {
-        Ok(prompt) => RenderedChat { prompt, stops: Vec::new(), generation_prompt: None },
+        Ok(prompt) => RenderedChat {
+            prompt,
+            stops: Vec::new(),
+            generation_prompt: None,
+        },
         Err(e) => {
             warn!("Chat template failed: {}. Using a plain transcript.", e);
             let mut prompt = String::new();
@@ -627,7 +691,11 @@ fn fit_conversation(
                 let n = model.tokenize(g, false, true).ok()?.len();
                 (n > 0 && n < tokens.len()).then(|| tokens.len() - n)
             });
-            return Ok(PreparedPrompt { tokens, stops: rendered.stops, checkpoint_at });
+            return Ok(PreparedPrompt {
+                tokens,
+                stops: rendered.stops,
+                checkpoint_at,
+            });
         }
         // Drop the oldest non-system message, but always keep the last one.
         let droppable = turns
@@ -637,7 +705,11 @@ fn fit_conversation(
             .map(|(i, _)| i);
         match droppable {
             Some(i) => {
-                debug!("Prompt too long ({} tokens), dropping message {}", tokens.len(), i);
+                debug!(
+                    "Prompt too long ({} tokens), dropping message {}",
+                    tokens.len(),
+                    i
+                );
                 turns.remove(i);
             }
             None => {
@@ -646,10 +718,18 @@ fn fit_conversation(
                 let tokens = if tokens.len() <= keep {
                     tokens
                 } else {
-                    warn!("Prompt of {} tokens truncated to the last {}", tokens.len(), keep);
+                    warn!(
+                        "Prompt of {} tokens truncated to the last {}",
+                        tokens.len(),
+                        keep
+                    );
                     tokens[tokens.len() - keep..].to_vec()
                 };
-                return Ok(PreparedPrompt { tokens, stops: rendered.stops, checkpoint_at: None });
+                return Ok(PreparedPrompt {
+                    tokens,
+                    stops: rendered.stops,
+                    checkpoint_at: None,
+                });
             }
         }
     }
@@ -669,7 +749,10 @@ fn tokenize_prompt(model: &Model, prompt: &str) -> std::result::Result<Vec<i32>,
     Ok(tokens)
 }
 
-fn make_context(model: &Arc<Model>, runtime: &RuntimeOptions) -> std::result::Result<Context, String> {
+fn make_context(
+    model: &Arc<Model>,
+    runtime: &RuntimeOptions,
+) -> std::result::Result<Context, String> {
     let n_ctx = effective_n_ctx(model, runtime);
     let build = |quantized_kv: bool| {
         let mut p = ContextParams::default();
@@ -827,13 +910,19 @@ fn run_generation(
     if reuse == 0 {
         session.context.kv_cache_clear();
     }
-    if session.checkpoint.as_ref().map(|(n, _)| *n > reuse).unwrap_or(false) {
+    if session
+        .checkpoint
+        .as_ref()
+        .map(|(n, _)| *n > reuse)
+        .unwrap_or(false)
+    {
         session.checkpoint = None;
     }
     session.tokens.truncate(reuse);
 
     let prompt_started = Instant::now();
-    let split = checkpoint_at.filter(|&c| c > reuse && c < prompt.len() && has_recurrent_state(model));
+    let split =
+        checkpoint_at.filter(|&c| c > reuse && c < prompt.len() && has_recurrent_state(model));
     let decoded = match split {
         Some(c) => session.context.decode(&prompt[reuse..c]).and_then(|_| {
             session.checkpoint = Some((c, session.context.save_state_seq(0)));
@@ -879,7 +968,9 @@ fn run_generation(
     stops.sort();
     stops.dedup();
 
-    let max_new = options.max_tokens.min(n_ctx.saturating_sub(session.tokens.len()));
+    let max_new = options
+        .max_tokens
+        .min(n_ctx.saturating_sub(session.tokens.len()));
     let gen_started = Instant::now();
     let mut completion_tokens = 0usize;
     let mut raw: Vec<u8> = Vec::new(); // undecoded UTF-8 tail
@@ -955,7 +1046,11 @@ fn run_generation(
         stats.prompt_evaluated,
         stats.prompt_ms
     );
-    let _ = tx.blocking_send(ChatToken { text: String::new(), is_done: true, stats: Some(stats) });
+    let _ = tx.blocking_send(ChatToken {
+        text: String::new(),
+        is_done: true,
+        stats: Some(stats),
+    });
 }
 
 /// Length (in bytes) of the longest suffix of `text` that is a proper prefix
@@ -964,7 +1059,9 @@ fn longest_suffix_prefix(text: &str, stop: &str) -> usize {
     let max = stop.len().saturating_sub(1).min(text.len());
     (1..=max)
         .rev()
-        .find(|&n| text.is_char_boundary(text.len() - n) && stop.starts_with(&text[text.len() - n..]))
+        .find(|&n| {
+            text.is_char_boundary(text.len() - n) && stop.starts_with(&text[text.len() - n..])
+        })
         .unwrap_or(0)
 }
 
@@ -991,7 +1088,10 @@ mod tests {
         let engine = InferenceEngine::new();
         assert!(!engine.is_loaded().await);
         assert!(engine.loaded_model_path().await.is_none());
-        assert!(engine.chat(vec![ChatTurn::user("hi")], SamplingOptions::default()).await.is_err());
+        assert!(engine
+            .chat(vec![ChatTurn::user("hi")], SamplingOptions::default())
+            .await
+            .is_err());
     }
 
     #[test]

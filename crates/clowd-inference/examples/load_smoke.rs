@@ -41,12 +41,18 @@ fn main() {
             started.elapsed().as_secs_f32()
         );
 
-        let options = SamplingOptions { max_tokens: 160, ..Default::default() };
+        let options = SamplingOptions {
+            max_tokens: 160,
+            ..Default::default()
+        };
         let mut turns = vec![ChatTurn::user(
             "In two sentences, why do small language models run well on laptops?",
         )];
         for round in 1..=2 {
-            let out = engine.chat(turns.clone(), options.clone()).await.expect("generation failed");
+            let out = engine
+                .chat(turns.clone(), options.clone())
+                .await
+                .expect("generation failed");
             let stats = out.stats.expect("stats");
             println!("\n--- turn {round} ---\n{}", out.text.trim());
             println!(

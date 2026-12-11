@@ -9,8 +9,8 @@ use clowd_inference::{EmbeddingEngine, InferenceEngine, DEFAULT_POTION_MODEL};
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore]
 async fn small_chat_model_and_embedder() {
-    let model_path = std::env::var("TEST_CHAT_MODEL")
-        .expect("set TEST_CHAT_MODEL to a local GGUF path");
+    let model_path =
+        std::env::var("TEST_CHAT_MODEL").expect("set TEST_CHAT_MODEL to a local GGUF path");
     assert!(
         std::path::Path::new(&model_path).exists(),
         "model file not found: {model_path}"

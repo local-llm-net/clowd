@@ -99,7 +99,8 @@ pub fn detect_system_info() -> SystemInfo {
 /// Detect GPU vendor and VRAM.
 fn detect_gpu() -> (GpuVendor, Option<u64>) {
     // Check for NVIDIA
-    if std::path::Path::new("/dev/nvidia0").exists() || std::env::var("CUDA_VISIBLE_DEVICES").is_ok()
+    if std::path::Path::new("/dev/nvidia0").exists()
+        || std::env::var("CUDA_VISIBLE_DEVICES").is_ok()
     {
         // Try to get VRAM from nvidia-smi
         if let Ok(output) = std::process::Command::new("nvidia-smi")

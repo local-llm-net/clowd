@@ -64,14 +64,9 @@ impl WhisperContext {
         let c_path = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| clowd_core::ClowdError::Audio("model path contains NUL".into()))?;
         let ptr = unsafe { clowd_whisper_init(c_path.as_ptr(), true) };
-        NonNull::new(ptr)
-            .map(|ptr| Self { ptr })
-            .ok_or_else(|| {
-                clowd_core::ClowdError::Audio(format!(
-                    "whisper.cpp could not load {}",
-                    path.display()
-                ))
-            })
+        NonNull::new(ptr).map(|ptr| Self { ptr }).ok_or_else(|| {
+            clowd_core::ClowdError::Audio(format!("whisper.cpp could not load {}", path.display()))
+        })
     }
 
     /// Transcribe 16 kHz mono f32 samples.
@@ -115,7 +110,9 @@ impl WhisperContext {
             let text = if text_ptr.is_null() {
                 String::new()
             } else {
-                unsafe { CStr::from_ptr(text_ptr) }.to_string_lossy().into_owned()
+                unsafe { CStr::from_ptr(text_ptr) }
+                    .to_string_lossy()
+                    .into_owned()
             };
             let t0 = unsafe { whisper_full_get_segment_t0_from_state(st, i) };
             let t1 = unsafe { whisper_full_get_segment_t1_from_state(st, i) };

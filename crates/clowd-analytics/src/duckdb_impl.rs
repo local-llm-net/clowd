@@ -24,8 +24,9 @@ impl DuckDbAnalytics {
 
     /// Create an in-memory DuckDB instance (for testing).
     pub fn in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()
-            .map_err(|e| ClowdError::Analytics(format!("Failed to open in-memory DuckDB: {}", e)))?;
+        let conn = Connection::open_in_memory().map_err(|e| {
+            ClowdError::Analytics(format!("Failed to open in-memory DuckDB: {}", e))
+        })?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -105,7 +106,8 @@ impl Analytics for DuckDbAnalytics {
             COUNT(*) as request_count,
             DATE_TRUNC('day', timestamp) as period_start
         FROM events
-        WHERE event_type = 'inference'".to_string();
+        WHERE event_type = 'inference'"
+            .to_string();
 
         if filter.model_id.is_some() {
             sql.push_str(" AND model_id = ?");

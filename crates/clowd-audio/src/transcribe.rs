@@ -9,11 +9,13 @@
 //! 4. Run whisper.cpp on the shared ggml backend and collect segments.
 
 use clowd_core::{ClowdError, Result};
-use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
+use rubato::{
+    Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
+};
 use serde::{Deserialize, Serialize};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::io::Cursor;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::DecoderOptions;
 use symphonia::core::formats::FormatOptions;
@@ -182,7 +184,12 @@ fn decode_to_mono_16k(bytes: &[u8]) -> Result<Vec<f32>> {
     let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
     let hint = Hint::new();
     let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .map_err(|e| ClowdError::Audio(format!("probe: {}", e)))?;
     let mut format = probed.format;
 

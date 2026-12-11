@@ -41,25 +41,29 @@ pub struct ChunkInfo {
 /// List all documents
 #[tauri::command]
 pub async fn list_documents(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<DocumentInfo>> {
-    let documents = state.storage.list_documents(&DocFilter::default())
+    let documents = state
+        .storage
+        .list_documents(&DocFilter::default())
         .map_err(|e| CommandError::storage(e.to_string()))?;
 
     let mut result = Vec::new();
     for doc in documents {
-        let chunks = state.storage.get_chunks(doc.id)
+        let chunks = state
+            .storage
+            .get_chunks(doc.id)
             .map(|c| c.len() as i32)
             .unwrap_or(0);
 
-        let preview = state.storage.get_chunks(doc.id)
-            .ok()
-            .and_then(|chunks| chunks.first().map(|c| {
+        let preview = state.storage.get_chunks(doc.id).ok().and_then(|chunks| {
+            chunks.first().map(|c| {
                 // Truncate on a char boundary (byte slicing panics on UTF-8).
                 if c.text.chars().count() > 150 {
                     format!("{}...", c.text.chars().take(150).collect::<String>())
                 } else {
                     c.text.clone()
                 }
-            }));
+            })
+        });
 
         let status = match doc.status {
             DocumentStatus::Indexed => "ready",
@@ -68,7 +72,9 @@ pub async fn list_documents(state: State<'_, Arc<AppState>>) -> CommandResult<Ve
             _ => "processing",
         };
 
-        let format = doc.source.as_ref()
+        let format = doc
+            .source
+            .as_ref()
             .and_then(|s| std::path::Path::new(s).extension())
             .and_then(|e| e.to_str())
             .map(|e| e.to_uppercase())
@@ -96,33 +102,35 @@ pub async fn get_document_chunks(
     state: State<'_, Arc<AppState>>,
     doc_id: String,
 ) -> CommandResult<Vec<ChunkInfo>> {
-    let uuid = Uuid::parse_str(&doc_id)
-        .map_err(|_| CommandError::invalid_input("Invalid document ID"))?;
+    let uuid =
+        Uuid::parse_str(&doc_id).map_err(|_| CommandError::invalid_input("Invalid document ID"))?;
 
-    let chunks = state.storage.get_chunks(uuid)
+    let chunks = state
+        .storage
+        .get_chunks(uuid)
         .map_err(|e| CommandError::storage(e.to_string()))?;
 
-    Ok(chunks.into_iter().map(|c| ChunkInfo {
-        id: c.id.to_string(),
-        document_id: c.document_id.to_string(),
-        text: c.text,
-        position: c.position as i32,
-    }).collect())
+    Ok(chunks
+        .into_iter()
+        .map(|c| ChunkInfo {
+            id: c.id.to_string(),
+            document_id: c.document_id.to_string(),
+            text: c.text,
+            position: c.position as i32,
+        })
+        .collect())
 }
 
 /// Delete a document
 #[tauri::command]
-pub async fn delete_document(
-    state: State<'_, Arc<AppState>>,
-    doc_id: String,
-) -> CommandResult<()> {
-    let uuid = Uuid::parse_str(&doc_id)
-        .map_err(|_| CommandError::invalid_input("Invalid document ID"))?;
+pub async fn delete_document(state: State<'_, Arc<AppState>>, doc_id: String) -> CommandResult<()> {
+    let uuid =
+        Uuid::parse_str(&doc_id).map_err(|_| CommandError::invalid_input("Invalid document ID"))?;
 
     // Delete from search index
     match state.search_index.writer(50_000_000) {
         Ok(mut writer) => {
-            if let Err(e) = state.search_index.delete_document(& mut writer, uuid) {
+            if let Err(e) = state.search_index.delete_document(&mut writer, uuid) {
                 tracing::warn!("Failed to delete from search index: {}", e);
             } else if let Err(e) = state.search_index.commit(&mut writer) {
                 tracing::warn!("Failed to commit search index: {}", e);
@@ -132,7 +140,9 @@ pub async fn delete_document(
     }
 
     // Delete from storage
-    state.storage.delete_document(uuid)
+    state
+        .storage
+        .delete_document(uuid)
         .map_err(|e| CommandError::storage(e.to_string()))?;
 
     Ok(())
@@ -157,12 +167,15 @@ pub async fn process_document(
 
     // Emit initial progress
     let temp_id = Uuid::new_v4().to_string();
-    let _ = window.emit("doc:progress", ProcessingProgressEvent {
-        doc_id: temp_id.clone(),
-        stage: "parsing".to_string(),
-        chunks_processed: 0,
-        total_chunks: None,
-    });
+    let _ = window.emit(
+        "doc:progress",
+        ProcessingProgressEvent {
+            doc_id: temp_id.clone(),
+            stage: "parsing".to_string(),
+            chunks_processed: 0,
+            total_chunks: None,
+        },
+    );
 
     // Prepare the document (convert and chunk) with Settings -> Documents.
     let mut options = IngestionOptions::default();
@@ -179,28 +192,38 @@ pub async fn process_document(
     let doc_id = prepared.document.id;
 
     // Emit chunking progress
-    let _ = window.emit("doc:progress", ProcessingProgressEvent {
-        doc_id: doc_id.to_string(),
-        stage: "chunking".to_string(),
-        chunks_processed: 0,
-        total_chunks: Some(prepared.chunks.len() as i32),
-    });
+    let _ = window.emit(
+        "doc:progress",
+        ProcessingProgressEvent {
+            doc_id: doc_id.to_string(),
+            stage: "chunking".to_string(),
+            chunks_processed: 0,
+            total_chunks: Some(prepared.chunks.len() as i32),
+        },
+    );
 
     // Store the document
-    state.storage.upsert_document(&prepared.document)
+    state
+        .storage
+        .upsert_document(&prepared.document)
         .map_err(|e| CommandError::storage(e.to_string()))?;
 
     // Store chunks
-    state.storage.insert_chunks(&prepared.chunks)
+    state
+        .storage
+        .insert_chunks(&prepared.chunks)
         .map_err(|e| CommandError::storage(e.to_string()))?;
 
     // Index chunks for full-text search
-    let _ = window.emit("doc:progress", ProcessingProgressEvent {
-        doc_id: doc_id.to_string(),
-        stage: "indexing".to_string(),
-        chunks_processed: 0,
-        total_chunks: Some(prepared.chunks.len() as i32),
-    });
+    let _ = window.emit(
+        "doc:progress",
+        ProcessingProgressEvent {
+            doc_id: doc_id.to_string(),
+            stage: "indexing".to_string(),
+            chunks_processed: 0,
+            total_chunks: Some(prepared.chunks.len() as i32),
+        },
+    );
 
     match state.search_index.writer(50_000_000) {
         Ok(mut writer) => {
@@ -226,12 +249,15 @@ pub async fn process_document(
     // Generate embeddings if embedding model is loaded
     let embedding_loaded = *state.embedding_loaded.read().await;
     if embedding_loaded {
-        let _ = window.emit("doc:progress", ProcessingProgressEvent {
-            doc_id: doc_id.to_string(),
-            stage: "embedding".to_string(),
-            chunks_processed: 0,
-            total_chunks: Some(prepared.chunks.len() as i32),
-        });
+        let _ = window.emit(
+            "doc:progress",
+            ProcessingProgressEvent {
+                doc_id: doc_id.to_string(),
+                stage: "embedding".to_string(),
+                chunks_processed: 0,
+                total_chunks: Some(prepared.chunks.len() as i32),
+            },
+        );
 
         let embedding_engine = state.embedding_engine.read().await;
         for (i, chunk) in prepared.chunks.iter().enumerate() {
@@ -242,27 +268,39 @@ pub async fn process_document(
             }
 
             // Emit progress
-            let _ = window.emit("doc:progress", ProcessingProgressEvent {
-                doc_id: doc_id.to_string(),
-                stage: "embedding".to_string(),
-                chunks_processed: (i + 1) as i32,
-                total_chunks: Some(prepared.chunks.len() as i32),
-            });
+            let _ = window.emit(
+                "doc:progress",
+                ProcessingProgressEvent {
+                    doc_id: doc_id.to_string(),
+                    stage: "embedding".to_string(),
+                    chunks_processed: (i + 1) as i32,
+                    total_chunks: Some(prepared.chunks.len() as i32),
+                },
+            );
         }
     }
 
     // Update document status to indexed
     let mut updated_doc = prepared.document.clone();
     updated_doc.status = DocumentStatus::Indexed;
-    state.storage.upsert_document(&updated_doc)
+    state
+        .storage
+        .upsert_document(&updated_doc)
         .map_err(|e| CommandError::storage(e.to_string()))?;
 
     // Emit completion
-    let _ = window.emit("doc:complete", ProcessingCompleteEvent {
-        doc_id: doc_id.to_string(),
-        chunk_count: prepared.chunks.len() as i32,
-    });
+    let _ = window.emit(
+        "doc:complete",
+        ProcessingCompleteEvent {
+            doc_id: doc_id.to_string(),
+            chunk_count: prepared.chunks.len() as i32,
+        },
+    );
 
-    tracing::info!("Document processed: {} ({} chunks)", doc_id, prepared.chunks.len());
+    tracing::info!(
+        "Document processed: {} ({} chunks)",
+        doc_id,
+        prepared.chunks.len()
+    );
     Ok(doc_id.to_string())
 }

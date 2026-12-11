@@ -27,7 +27,10 @@ pub const DEFAULT_PORT: u16 = 11435;
 /// Local web apps only: any website you visit must not be able to drive
 /// your local model through the browser.
 pub fn default_cors_origins() -> Vec<String> {
-    vec!["http://localhost:*".to_string(), "http://127.0.0.1:*".to_string()]
+    vec![
+        "http://localhost:*".to_string(),
+        "http://127.0.0.1:*".to_string(),
+    ]
 }
 
 impl Default for ApiServerConfig {
@@ -78,17 +81,21 @@ impl ApiServerConfig {
         {
             return true;
         }
-        self.cors_origins.iter().any(|pattern| match pattern.strip_suffix(":*") {
-            Some(base) => {
-                origin == base
-                    || origin
-                        .strip_prefix(base)
-                        .and_then(|rest| rest.strip_prefix(':'))
-                        .map(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
-                        .unwrap_or(false)
-            }
-            None => origin == pattern,
-        })
+        self.cors_origins
+            .iter()
+            .any(|pattern| match pattern.strip_suffix(":*") {
+                Some(base) => {
+                    origin == base
+                        || origin
+                            .strip_prefix(base)
+                            .and_then(|rest| rest.strip_prefix(':'))
+                            .map(|port| {
+                                !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
+                            })
+                            .unwrap_or(false)
+                }
+                None => origin == pattern,
+            })
     }
 
     /// Whether the bind address is loopback-only.

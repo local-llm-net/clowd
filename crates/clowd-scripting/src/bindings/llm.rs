@@ -55,7 +55,11 @@ pub fn register_llm_functions(
             let max_tokens = settings.max_tokens;
             drop(settings);
 
-            debug!("LLM generate: {} chars, max {} tokens", prompt.len(), max_tokens);
+            debug!(
+                "LLM generate: {} chars, max {} tokens",
+                prompt.len(),
+                max_tokens
+            );
 
             let engine = inf.read().await;
             engine.generate_chat(&prompt, max_tokens).await
@@ -77,10 +81,7 @@ pub fn register_llm_functions(
         let inf = inf.clone();
         let set = set.clone();
         // Add JSON instruction to prompt
-        let json_prompt = format!(
-            "{}\n\nRespond with valid JSON only. No other text.",
-            prompt
-        );
+        let json_prompt = format!("{}\n\nRespond with valid JSON only. No other text.", prompt);
 
         let result = Handle::current().block_on(async move {
             let settings = set.read().await;
@@ -182,8 +183,9 @@ fn extract_and_parse_json(text: &str) -> clowd_core::Result<serde_json::Value> {
         let content_start = start + 7;
         if let Some(end) = text[content_start..].find("```") {
             let json_str = &text[content_start..content_start + end].trim();
-            return serde_json::from_str(json_str)
-                .map_err(|e| clowd_core::ClowdError::inference(format!("JSON parse error: {}", e)));
+            return serde_json::from_str(json_str).map_err(|e| {
+                clowd_core::ClowdError::inference(format!("JSON parse error: {}", e))
+            });
         }
     }
 
@@ -287,10 +289,8 @@ fn json_to_dynamic(value: &serde_json::Value) -> Result<Dynamic, Box<rhai::EvalA
         }
         serde_json::Value::String(s) => Ok(Dynamic::from(s.clone())),
         serde_json::Value::Array(arr) => {
-            let rhai_arr: Vec<Dynamic> = arr
-                .iter()
-                .filter_map(|v| json_to_dynamic(v).ok())
-                .collect();
+            let rhai_arr: Vec<Dynamic> =
+                arr.iter().filter_map(|v| json_to_dynamic(v).ok()).collect();
             Ok(Dynamic::from_array(rhai_arr))
         }
         serde_json::Value::Object(obj) => {
@@ -326,7 +326,8 @@ mod tests {
 
     #[test]
     fn test_parse_thinking_with_tags() {
-        let text = "<thinking>\nStep 1: Think\nStep 2: More thinking\n</thinking>\nThe answer is 42.";
+        let text =
+            "<thinking>\nStep 1: Think\nStep 2: More thinking\n</thinking>\nThe answer is 42.";
         let (thinking, response) = parse_thinking_response(text).unwrap();
         assert!(thinking.contains("Step 1"));
         assert_eq!(response, "The answer is 42.");

@@ -11,8 +11,12 @@ use clowd_audio::AudioTranscriber;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
-    let model = args.next().expect("usage: transcribe_smoke <whisper.bin> <audio> [model.gguf]");
-    let audio = args.next().expect("usage: transcribe_smoke <whisper.bin> <audio> [model.gguf]");
+    let model = args
+        .next()
+        .expect("usage: transcribe_smoke <whisper.bin> <audio> [model.gguf]");
+    let audio = args
+        .next()
+        .expect("usage: transcribe_smoke <whisper.bin> <audio> [model.gguf]");
 
     mullama::backend_init();
     let _llm = match args.next() {

@@ -42,10 +42,17 @@ fn main() {
         .define("NDEBUG", None::<&str>)
         .warnings(false)
         .file(whisper.join("src").join("whisper.cpp"))
-        .file(whisper.join("src").join("aneforge").join("whisper-aneforge.cpp"))
+        .file(
+            whisper
+                .join("src")
+                .join("aneforge")
+                .join("whisper-aneforge.cpp"),
+        )
         .file(&shim);
     if target_env == "msvc" {
-        build.define("_USE_MATH_DEFINES", None::<&str>).flag("/utf-8");
+        build
+            .define("_USE_MATH_DEFINES", None::<&str>)
+            .flag("/utf-8");
     }
     if target_os == "linux" || target_os == "android" {
         build.define("_GNU_SOURCE", None::<&str>);
