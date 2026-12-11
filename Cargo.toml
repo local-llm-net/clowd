@@ -19,7 +19,7 @@ edition = "2021"
 license = "MIT"
 authors = ["Clowd Contributors"]
 repository = "https://github.com/local-llm-net/clowd"
-homepage = "https://clowd.app"
+homepage = "https://clowd.local-llm.net"
 description = "CPU-first desktop runtime for local small language models"
 
 [workspace.dependencies]

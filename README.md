@@ -86,7 +86,7 @@ Rust workspace, Tauri 2 shell, Vue 3 + Pinia frontend, Tailwind theme.
 | Crate | Purpose |
 | --- | --- |
 | `clowd-ui` | Tauri app, frontend, OpenAI-compat API server |
-| `clowd-inference` | LLM + embedding engines (built on [mullama](https://github.com/dipankarsarkar/mullama) / llama.cpp) |
+| `clowd-inference` | LLM + embedding engines (built on [mullama](https://github.com/local-llm-net/mullama) / llama.cpp) |
 | `clowd-storage` | SQLite + sqlite-vec (sessions, messages, vectors) |
 | `clowd-search` | Tantivy full-text + hybrid retrieval |
 | `clowd-tools` | MCP client, built-in tools |
@@ -117,3 +117,20 @@ Pull requests and issues welcome. Start with [CONTRIBUTING.md](./CONTRIBUTING.md
 ## License
 
 [MIT](LICENSE) — © 2026 Neul Labs.
+
+---
+
+### Part of [local-llm.net](https://www.local-llm.net)
+
+Open-source runtimes for running LLMs on your own hardware:
+
+- [**mullama**](https://github.com/local-llm-net/mullama) — local LLM server + library, 6 native language bindings (clowd's inference engine)
+- [**unillm**](https://github.com/local-llm-net/unillm) — modular Rust inference runtime, 47 architectures
+- [**rullur**](https://github.com/local-llm-net/rullur) — transparent inference engine, inspectable micro-ops
+- [**smid**](https://github.com/local-llm-net/smid) — compile a known LLM deployment into an immutable .smid bundle
+- [**llmdot**](https://github.com/local-llm-net/llmdot) — local GGUF inference for .NET
+- [**llamafu**](https://github.com/local-llm-net/llamafu) — on-device LLMs for Flutter
+- [**cllm**](https://github.com/local-llm-net/cllm) — bare-metal C unikernel
+- [**zigllm**](https://github.com/local-llm-net/zigllm) — learn LLMs by building one in Zig
+
+🌐 [clowd.local-llm.net](https://clowd.local-llm.net) · Guides, tool directory and calculators: [local-llm.net](https://www.local-llm.net)

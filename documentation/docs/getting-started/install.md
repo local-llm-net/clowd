@@ -53,7 +53,7 @@ You need **Rust 1.78+**, **Node 20+**, and (on Linux) the WebKit GTK system libs
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
 
 # Clone the mullama dep next to clowd
-git clone https://github.com/dipankarsarkar/mullama.git
+git clone https://github.com/local-llm-net/mullama.git
 git clone https://github.com/local-llm-net/clowd.git
 cd clowd
 

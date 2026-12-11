@@ -36,7 +36,7 @@ jobs:
       - name: Check out mullama (sibling dep)
         uses: actions/checkout@v4
         with:
-          repository: dipankarsarkar/mullama
+          repository: local-llm-net/mullama
           path: ../mullama
           fetch-depth: 1
 
