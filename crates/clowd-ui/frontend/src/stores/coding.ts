@@ -69,7 +69,7 @@ export const useCodingStore = defineStore('coding', () => {
       await loadConnectionInstructions()
       appStore.setStatus('API server running')
       toastStore.success('API server started')
-      const port = apiServerStatus.value?.port || 3000
+      const port = apiServerStatus.value?.port ?? 11435
       notify('API Server', `Server is running on port ${port}`)
     } catch (error) {
       console.error('Failed to start API server:', error)

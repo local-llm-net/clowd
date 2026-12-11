@@ -434,6 +434,7 @@ fn main() {
             commands::transcribe::transcribe_audio_blob,
             commands::transcribe::transcribe_audio_file,
             commands::transcribe::has_whisper_model,
+            commands::transcribe::download_whisper_model,
         ])
         .run(tauri::generate_context!())
         .expect("Error running Tauri application");

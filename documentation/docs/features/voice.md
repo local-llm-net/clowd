@@ -4,20 +4,22 @@ Clowd supports push-to-talk voice input via [Whisper](https://github.com/openai/
 
 ## Enabling voice
 
-1. **Models** tab → **Pull** `whisper-small` (~466 MB).
-2. The mic button on the chat input becomes active.
+1. **Settings → Models → Voice input → Download** fetches Whisper `base.en` (148 MB) into `~/.clowd/models/`.
+2. The mic button on the chat input appears.
+
+Any other whisper.cpp model (`ggml-*.bin`, e.g. `ggml-small.bin` for non-English speech) dropped into `~/.clowd/models/` works too. Whisper runs on the same ggml backend as the chat model, in the same process.
 
 ## Using it
 
 - Hold :material-microphone: to record.
-- Release to stop. Transcription runs locally; takes ~1–3s for a 10s clip on a modern laptop.
+- Release to stop. Transcription runs locally: `base.en` transcribes an 11 s clip in about 0.5 s on a laptop CPU.
 - The result lands in the input. Edit if needed, then press **Enter** to send.
 
 Esc cancels a recording in progress.
 
 ## Languages
 
-Whisper supports 99 languages out of the box. Set the language hint in **Settings → Voice → Language** for better accuracy on non-English speech.
+Multilingual Whisper models (`ggml-small.bin`, `ggml-large-v3-turbo.bin`, ...) detect the spoken language automatically; `*.en` models are English-only.
 
 ## Choosing a Whisper model
 
@@ -30,7 +32,7 @@ Whisper comes in several sizes — bigger = more accurate, more RAM, slower.
 | `small` | 466 MB | ~1 GB | Usually |
 | `medium` | 1.5 GB | ~2.6 GB | Sometimes |
 
-`small` is the default and a good balance.
+`base.en` is the default: fast enough for push-to-talk on any CPU and accurate for English. Use `small` for other languages.
 
 ## Privacy
 

@@ -1,14 +1,23 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>clowd</title>
-    <style>html,body{background-color:#0f0f0f}</style>
-    <script type="module" crossorigin src="/assets/index-LhSkoBx6.js"></script>
+    <title>Clowd</title>
+    <script>
+      // Pick the theme before first paint (no flash); App.vue then applies
+      // the saved Settings -> Appearance choice.
+      (function () {
+        var t = localStorage.getItem('clowd-theme') || 'system'
+        var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        if (dark) document.documentElement.classList.add('dark')
+      })()
+    </script>
+    <style>html{background-color:#fff}html.dark{background-color:#0f0f0f}</style>
+    <script type="module" crossorigin src="/assets/index-BAWJrmOQ.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BLXQ4ufn.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-E1vTe-jb.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-DoasmWxB.css">
   </head>
   <body>
     <div id="app"></div>

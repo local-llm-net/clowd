@@ -52,7 +52,7 @@ async fn ensure_initialized(state: &AppState) -> Result<(), CommandError> {
     }
     let path = whisper_path.ok_or_else(|| {
         CommandError::not_found(
-            "No Whisper model found. Pull `whisper-small` in the Models tab first.",
+            "No Whisper model found. Download the voice model in Settings -> Models first.",
         )
     })?;
     guard
@@ -131,4 +131,78 @@ pub async fn has_whisper_model(state: State<'_, Arc<AppState>>) -> CommandResult
         }
     }
     Ok(false)
+}
+
+/// Default voice model: Whisper base.en (148 MB). On a laptop CPU it
+/// transcribes ~11 s of speech in ~0.5 s with good English accuracy; put any
+/// other ggml-*.bin (e.g. ggml-small.bin for other languages) in the models
+/// folder to use it instead.
+const WHISPER_DEFAULT_FILE: &str = "ggml-base.en.bin";
+const WHISPER_DEFAULT_URL: &str =
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin";
+
+/// Download the default Whisper model into the models folder. Emits
+/// `model:download` progress events with modelId "whisper".
+#[tauri::command]
+pub async fn download_whisper_model(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<String> {
+    use std::io::{Read, Write};
+    use tauri::Emitter;
+
+    if state.settings.read().await.privacy.offline_mode {
+        return Err(CommandError::invalid_input(
+            "Offline mode is on (Settings -> Privacy); downloads are blocked",
+        ));
+    }
+    let dest = state.models_dir.join(WHISPER_DEFAULT_FILE);
+    if dest.exists() {
+        return Ok(dest.to_string_lossy().into_owned());
+    }
+    let tmp = dest.with_extension("bin.part");
+    let dest_clone = dest.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let resp = ureq::get(WHISPER_DEFAULT_URL)
+            .call()
+            .map_err(|e| format!("download failed: {}", e))?;
+        let total: u64 = resp
+            .header("Content-Length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let mut reader = resp.into_reader();
+        let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        let mut buf = vec![0u8; 1 << 16];
+        let mut done: u64 = 0;
+        let mut last_pct = -1i32;
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            done += n as u64;
+            let pct = if total > 0 { (done * 100 / total) as i32 } else { 0 };
+            if pct != last_pct {
+                last_pct = pct;
+                let _ = window.emit(
+                    "model:download",
+                    crate::events::DownloadProgressEvent {
+                        model_id: "whisper".into(),
+                        downloaded_bytes: done,
+                        total_bytes: total,
+                        percentage: pct as f32,
+                    },
+                );
+            }
+        }
+        file.flush().map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &dest_clone).map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| CommandError::internal(e.to_string()))?
+    .map_err(CommandError::internal)?;
+    tracing::info!("Whisper model downloaded to {}", dest.display());
+    Ok(dest.to_string_lossy().into_owned())
 }

@@ -217,7 +217,7 @@ function formatBytes(bytes: number): string {
                         v-if="model.isDefault"
                         class="text-xs px-2 py-0.5 rounded bg-accent/20 text-accent"
                       >
-                        Default
+                        Recommended
                       </span>
                       <Tooltip :text="getTierTooltip(modelsStore.getCompatibilityTier(model.estimatedRamMb))">
                         <span
@@ -267,7 +267,7 @@ function formatBytes(bytes: number): string {
                         v-if="model.isDefault"
                         class="text-xs px-2 py-0.5 rounded bg-accent/20 text-accent"
                       >
-                        Default
+                        Recommended
                       </span>
                     </div>
                     <div class="text-xs text-text-secondary mt-1">

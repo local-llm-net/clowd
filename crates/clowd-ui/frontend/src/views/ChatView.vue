@@ -5,8 +5,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { useChatStore } from '@/stores/chat'
 import { useToolsStore } from '@/stores/tools'
 import { useToastStore } from '@/stores/toast'
+import { useAppStore } from '@/stores/app'
 import { useAutoScroll } from '@/composables/useAutoScroll'
-import { useRecorder } from '@/composables/useRecorder'
+import { blobToWav16k, useRecorder } from '@/composables/useRecorder'
 import MessageBubble from '@/components/MessageBubble.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import type { Attachment } from '@/types'
@@ -14,6 +15,7 @@ import type { Attachment } from '@/types'
 const chatStore = useChatStore()
 const toolsStore = useToolsStore()
 const toastStore = useToastStore()
+const appStore = useAppStore()
 const recorder = useRecorder()
 const whisperAvailable = ref(false)
 const isTranscribing = ref(false)
@@ -139,7 +141,7 @@ async function stopRecordingAndTranscribe() {
       isTranscribing.value = false
       return
     }
-    const bytes = new Uint8Array(await blob.arrayBuffer())
+    const bytes = await blobToWav16k(blob)
     const result = await invoke<{ text: string }>('transcribe_audio_blob', {
       bytes: Array.from(bytes),
       language: null,
@@ -342,6 +344,16 @@ function onKeydown(e: KeyboardEvent) {
 
     <!-- Chat Area -->
     <div class="flex-1 flex flex-col relative">
+      <!-- No model yet: point to the Models tab -->
+      <div
+        v-if="!appStore.modelLoaded"
+        class="mx-4 mt-4 px-4 py-3 rounded-lg border border-border bg-bg-secondary flex items-center justify-between gap-3 text-sm"
+      >
+        <span class="text-text-secondary">
+          {{ appStore.statusText.startsWith('Loading') ? appStore.statusText : 'No model loaded. Download the recommended Qwen3.5 4B (2.7 GB) or load a GGUF you already have.' }}
+        </span>
+        <router-link to="/models" class="btn-primary btn-press text-sm whitespace-nowrap">Choose a model</router-link>
+      </div>
       <!-- Messages -->
       <div
         ref="messagesContainer"

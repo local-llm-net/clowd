@@ -8,15 +8,17 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Match existing Iced theme colors
-        'bg-primary': '#0f0f0f',
-        'bg-secondary': '#171717',
-        'bg-tertiary': '#262626',
-        'text-primary': '#fafafa',
-        'text-secondary': '#a1a1aa',
-        'accent': '#3b82f6',
-        'accent-hover': '#2563eb',
-        'border': '#27272a',
+        // Theme colors are CSS variables (RGB triplets) defined for light
+        // and dark in src/assets/styles/main.css, so alpha modifiers like
+        // bg-bg-tertiary/50 keep working.
+        'bg-primary': 'rgb(var(--c-bg-primary) / <alpha-value>)',
+        'bg-secondary': 'rgb(var(--c-bg-secondary) / <alpha-value>)',
+        'bg-tertiary': 'rgb(var(--c-bg-tertiary) / <alpha-value>)',
+        'text-primary': 'rgb(var(--c-text-primary) / <alpha-value>)',
+        'text-secondary': 'rgb(var(--c-text-secondary) / <alpha-value>)',
+        'accent': 'rgb(var(--c-accent) / <alpha-value>)',
+        'accent-hover': 'rgb(var(--c-accent-hover) / <alpha-value>)',
+        'border': 'rgb(var(--c-border) / <alpha-value>)',
         'success': '#22c55e',
         'warning': '#eab308',
         'error': '#ef4444',

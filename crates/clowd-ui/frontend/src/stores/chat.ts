@@ -190,7 +190,6 @@ export const useChatStore = defineStore('chat', () => {
           content,
           attachments: chatAttachments,
           useRag: ragEnabled.value,
-          maxTokens: 2048,
         })
       } else {
         // Send without attachments
@@ -198,13 +197,20 @@ export const useChatStore = defineStore('chat', () => {
           sessionId: currentSessionId.value,
           content,
           useRag: ragEnabled.value,
-          maxTokens: 2048,
         })
       }
 
       // Update the assistant message with the real ID from backend
       assistantMessage.id = assistantId
       streamingMessageId.value = assistantId
+
+      // Name a fresh conversation after its first message.
+      const session = currentSession.value
+      if (session && session.title === 'New Chat') {
+        const flat = content.replace(/\s+/g, ' ').trim()
+        const title = flat.length > 48 ? `${flat.slice(0, 47).trimEnd()}…` : flat
+        if (title) void renameSession(session.id, title).catch(() => {})
+      }
     } catch (error) {
       console.error('Failed to send message:', error)
       // Roll back the optimistic user + assistant messages and restore the

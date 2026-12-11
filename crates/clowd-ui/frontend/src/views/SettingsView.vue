@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { useSettingsStore } from '@/stores/settings'
 import { useToolsStore } from '@/stores/tools'
 import { useToastStore } from '@/stores/toast'
@@ -32,9 +34,33 @@ const newCorsOrigin = ref('')
 const apiHealthOk = ref<boolean | null>(null)
 let healthPollHandle: ReturnType<typeof setInterval> | null = null
 
+// Voice input (Whisper) model
+const whisperReady = ref(false)
+const whisperDownloading = ref(false)
+const whisperProgress = ref(0)
+
+async function downloadWhisper() {
+  whisperDownloading.value = true
+  whisperProgress.value = 0
+  const stop = await listen<{ modelId: string; percentage: number }>('model:download', (e) => {
+    if (e.payload.modelId === 'whisper') whisperProgress.value = e.payload.percentage
+  })
+  try {
+    await invoke<string>('download_whisper_model')
+    whisperReady.value = true
+    toastStore.success('Voice model ready: hold the mic button in Chat to dictate')
+  } catch (e) {
+    toastStore.error(`Download failed: ${e}`)
+  } finally {
+    stop()
+    whisperDownloading.value = false
+  }
+}
+
 onMounted(async () => {
   await settingsStore.loadSettings()
   await toolsStore.refresh()
+  whisperReady.value = await invoke<boolean>('has_whisper_model').catch(() => false)
 })
 
 function openServerModal(server?: McpServerEntry, index?: number) {
@@ -273,14 +299,14 @@ watch(
               <div class="flex items-center justify-between mb-2">
                 <div class="flex items-center gap-2">
                   <span class="font-medium">Threads</span>
-                  <HelpIcon text="Number of CPU threads used for AI processing. More = faster but uses more CPU" />
+                  <HelpIcon text="CPU threads for generation. Auto uses one per physical performance core, which is fastest: extra hyperthreads and efficiency cores slow token generation down." />
                 </div>
-                <span class="text-sm text-text-secondary">{{ settingsStore.data.inference.nThreads }}</span>
+                <span class="text-sm text-text-secondary">{{ settingsStore.data.inference.nThreads === 0 ? 'Auto (performance cores)' : settingsStore.data.inference.nThreads }}</span>
               </div>
               <input
                 type="range"
                 :value="settingsStore.data.inference.nThreads"
-                min="1"
+                min="0"
                 max="32"
                 class="w-full"
                 @input="settingsStore.updateInference('nThreads', Number(($event.target as HTMLInputElement).value))"
@@ -323,6 +349,115 @@ watch(
                 @input="settingsStore.updateInference('temperature', Number(($event.target as HTMLInputElement).value) / 100)"
               />
             </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-medium">Min-P</span>
+                  <HelpIcon text="Drops words much less likely than the best one. 0.05 keeps answers coherent at any creativity level." />
+                </div>
+                <span class="text-sm text-text-secondary">{{ settingsStore.data.inference.minP.toFixed(2) }}</span>
+              </div>
+              <input
+                type="range"
+                :value="settingsStore.data.inference.minP * 100"
+                min="0"
+                max="30"
+                class="w-full"
+                @input="settingsStore.updateInference('minP', Number(($event.target as HTMLInputElement).value) / 100)"
+              />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-medium">Top-P</span>
+                  <HelpIcon text="Nucleus sampling cut-off. 0.95 is a light safety net; Min-P does most of the filtering." />
+                </div>
+                <span class="text-sm text-text-secondary">{{ settingsStore.data.inference.topP.toFixed(2) }}</span>
+              </div>
+              <input
+                type="range"
+                :value="settingsStore.data.inference.topP * 100"
+                min="10"
+                max="100"
+                class="w-full"
+                @input="settingsStore.updateInference('topP', Number(($event.target as HTMLInputElement).value) / 100)"
+              />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-medium">Repeat Penalty</span>
+                  <HelpIcon text="1.00 = off (recommended for modern models: penalties hurt code and lists). Raise to 1.05-1.1 if a small model loops." />
+                </div>
+                <span class="text-sm text-text-secondary">{{ settingsStore.data.inference.repeatPenalty.toFixed(2) }}</span>
+              </div>
+              <input
+                type="range"
+                :value="settingsStore.data.inference.repeatPenalty * 100"
+                min="100"
+                max="130"
+                class="w-full"
+                @input="settingsStore.updateInference('repeatPenalty', Number(($event.target as HTMLInputElement).value) / 100)"
+              />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-medium">Max Response Length</span>
+                  <HelpIcon text="Maximum tokens per reply" />
+                </div>
+                <span class="text-sm text-text-secondary">{{ settingsStore.data.inference.maxTokens }}</span>
+              </div>
+              <input
+                type="range"
+                :value="settingsStore.data.inference.maxTokens"
+                min="256"
+                max="8192"
+                step="256"
+                class="w-full"
+                @input="settingsStore.updateInference('maxTokens', Number(($event.target as HTMLInputElement).value))"
+              />
+            </div>
+
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <div>
+                  <div class="font-medium">Flash Attention</div>
+                  <div class="text-sm text-text-secondary">Faster long prompts, required for the 8-bit KV cache</div>
+                </div>
+              </div>
+              <button
+                class="w-12 h-6 rounded-full transition-colors relative"
+                :class="settingsStore.data.inference.flashAttention ? 'bg-accent' : 'bg-bg-tertiary'"
+                @click="settingsStore.updateInference('flashAttention', !settingsStore.data.inference.flashAttention)"
+              >
+                <span
+                  class="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform"
+                  :class="settingsStore.data.inference.flashAttention ? 'left-7' : 'left-1'"
+                ></span>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <div>
+                  <div class="font-medium">KV Cache Precision</div>
+                  <div class="text-sm text-text-secondary">8-bit halves conversation memory with no visible quality loss</div>
+                </div>
+              </div>
+              <select
+                class="input w-32"
+                :value="settingsStore.data.inference.kvCacheType"
+                @change="settingsStore.updateInference('kvCacheType', ($event.target as HTMLSelectElement).value as 'q8_0' | 'f16')"
+              >
+                <option value="q8_0">8-bit</option>
+                <option value="f16">16-bit</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -355,6 +490,41 @@ watch(
                 ></span>
               </button>
             </div>
+
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="font-medium">Reload last model at startup</div>
+                <div class="text-sm text-text-secondary">Picks up where you left off</div>
+              </div>
+              <button
+                class="w-12 h-6 rounded-full transition-colors relative"
+                :class="settingsStore.data.models.autoLoadLastModel ? 'bg-accent' : 'bg-bg-tertiary'"
+                @click="settingsStore.updateModels('autoLoadLastModel', !settingsStore.data.models.autoLoadLastModel)"
+              >
+                <span
+                  class="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform"
+                  :class="settingsStore.data.models.autoLoadLastModel ? 'left-7' : 'left-1'"
+                ></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card p-4 flex items-center justify-between">
+            <div>
+              <div class="font-medium">Voice input (Whisper base.en)</div>
+              <div class="text-sm text-text-secondary">
+                {{ whisperReady ? 'Installed: hold the mic button in Chat to dictate.' : 'Offline speech-to-text, 148 MB download.' }}
+              </div>
+            </div>
+            <button
+              v-if="!whisperReady"
+              class="btn-primary btn-press text-sm"
+              :disabled="whisperDownloading"
+              @click="downloadWhisper"
+            >
+              {{ whisperDownloading ? `Downloading ${whisperProgress.toFixed(0)}%` : 'Download' }}
+            </button>
+            <span v-else class="text-success text-sm">Ready</span>
           </div>
         </div>
 
@@ -764,9 +934,9 @@ watch(
                 class="input w-full"
                 @change="settingsStore.updateAppearance('theme', ($event.target as HTMLSelectElement).value as 'dark' | 'light' | 'system')"
               >
+                <option value="system">System</option>
+                <option value="light">Light</option>
                 <option value="dark">Dark</option>
-                <option value="light" disabled>Light (Coming Soon)</option>
-                <option value="system" disabled>System (Coming Soon)</option>
               </select>
             </div>
 

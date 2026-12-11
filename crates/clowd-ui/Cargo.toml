@@ -65,3 +65,5 @@ rusqlite.workspace = true
 
 # Model pulling
 mullama.workspace = true
+# Whisper model download (already used by clowd-core)
+ureq = "2.10"

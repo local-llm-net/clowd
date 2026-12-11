@@ -124,6 +124,15 @@ impl InferenceProvider for AppStateProvider {
                 }
             }
         }
+        // Models pulled from the Ollama registry (mullama's cache).
+        if let Ok(client) = mullama::daemon::OllamaClient::new() {
+            for m in client.list_cached() {
+                let id = if m.name.contains(':') { m.name.clone() } else { format!("{}:{}", m.name, m.tag) };
+                if m.gguf_path.exists() && seen.insert(id.clone()) {
+                    out.push(id);
+                }
+            }
+        }
         out
     }
 

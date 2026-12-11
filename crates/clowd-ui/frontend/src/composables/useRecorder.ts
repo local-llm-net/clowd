@@ -90,3 +90,48 @@ export function useRecorder() {
 
   return { isRecording, error, supported, start, stop, cancel }
 }
+
+/**
+ * Decode a MediaRecorder blob (webm/opus, ogg, mp4...) with the Web Audio
+ * API and re-encode it as 16 kHz mono 16-bit PCM WAV, the format Whisper
+ * wants. The backend's decoder has no Opus support, so raw browser blobs
+ * would fail to transcribe.
+ */
+export async function blobToWav16k(blob: Blob): Promise<Uint8Array> {
+  const rate = 16000
+  const ctx = new AudioContext()
+  let decoded: AudioBuffer
+  try {
+    decoded = await ctx.decodeAudioData(await blob.arrayBuffer())
+  } finally {
+    void ctx.close()
+  }
+  const frames = Math.max(1, Math.ceil(decoded.duration * rate))
+  const offline = new OfflineAudioContext(1, frames, rate)
+  const src = offline.createBufferSource()
+  src.buffer = decoded
+  src.connect(offline.destination)
+  src.start()
+  const pcm = (await offline.startRendering()).getChannelData(0)
+
+  const out = new DataView(new ArrayBuffer(44 + pcm.length * 2))
+  const ascii = (off: number, s: string) => [...s].forEach((c, i) => out.setUint8(off + i, c.charCodeAt(0)))
+  ascii(0, 'RIFF')
+  out.setUint32(4, 36 + pcm.length * 2, true)
+  ascii(8, 'WAVE')
+  ascii(12, 'fmt ')
+  out.setUint32(16, 16, true) // fmt chunk size
+  out.setUint16(20, 1, true) // PCM
+  out.setUint16(22, 1, true) // mono
+  out.setUint32(24, rate, true)
+  out.setUint32(28, rate * 2, true) // byte rate
+  out.setUint16(32, 2, true) // block align
+  out.setUint16(34, 16, true) // bits per sample
+  ascii(36, 'data')
+  out.setUint32(40, pcm.length * 2, true)
+  for (let i = 0; i < pcm.length; i++) {
+    const v = Math.max(-1, Math.min(1, pcm[i]))
+    out.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true)
+  }
+  return new Uint8Array(out.buffer)
+}

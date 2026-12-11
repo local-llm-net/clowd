@@ -12,6 +12,7 @@ export type SettingsTab =
 export interface InferenceSettings {
   preferGpu: boolean
   useMmap: boolean
+  /** 0 = auto (physical performance cores) */
   nThreads: number
   defaultContextSize: number
   maxTokens: number
@@ -19,12 +20,18 @@ export interface InferenceSettings {
   temperature: number
   topP: number
   topK: number
+  minP: number
+  repeatPenalty: number
+  flashAttention: boolean
+  kvCacheType: 'q8_0' | 'f16'
 }
 
 export interface ModelsSettings {
   embeddingModelId: string
   customEmbeddingPath: string
   autoDownloadEmbedding: boolean
+  lastChatModel: string
+  autoLoadLastModel: boolean
 }
 
 export interface StorageSettings {
@@ -83,6 +90,7 @@ export interface AppearanceSettings {
 }
 
 export interface SettingsData {
+  version: number
   inference: InferenceSettings
   models: ModelsSettings
   storage: StorageSettings
@@ -94,22 +102,31 @@ export interface SettingsData {
   appearance: AppearanceSettings
 }
 
+// Mirrors SettingsData::default() in src/commands/settings.rs (the backend
+// is the source of truth; this is only the pre-load placeholder).
 export const defaultSettings: SettingsData = {
+  version: 2,
   inference: {
     preferGpu: true,
     useMmap: true,
-    nThreads: 4,
-    defaultContextSize: 4096,
+    nThreads: 0,
+    defaultContextSize: 8192,
     maxTokens: 2048,
-    batchSize: 512,
+    batchSize: 2048,
     temperature: 0.7,
-    topP: 0.9,
+    topP: 0.95,
     topK: 40,
+    minP: 0.05,
+    repeatPenalty: 1.0,
+    flashAttention: true,
+    kvCacheType: 'q8_0',
   },
   models: {
     embeddingModelId: 'potion-base-8M',
     customEmbeddingPath: '',
     autoDownloadEmbedding: true,
+    lastChatModel: '',
+    autoLoadLastModel: true,
   },
   storage: {
     sqliteFilename: 'clowd.db',
@@ -118,8 +135,8 @@ export const defaultSettings: SettingsData = {
     modelsDirectory: '~/.clowd/models',
   },
   chunking: {
-    chunkSize: 512,
-    chunkOverlap: 50,
+    chunkSize: 1000,
+    chunkOverlap: 150,
     minChunkSize: 100,
   },
   retrieval: {
@@ -130,7 +147,7 @@ export const defaultSettings: SettingsData = {
   },
   api: {
     apiEnabled: false,
-    apiPort: 11434,
+    apiPort: 11435,
     apiHost: '127.0.0.1',
     authToken: '',
     corsOrigins: ['http://localhost:*', 'http://127.0.0.1:*'],
@@ -145,10 +162,10 @@ export const defaultSettings: SettingsData = {
   },
   privacy: {
     telemetryEnabled: false,
-    offlineMode: true,
+    offlineMode: false,
   },
   appearance: {
-    theme: 'dark',
+    theme: 'system',
     fontSize: 14,
   },
 }
