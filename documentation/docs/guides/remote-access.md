@@ -24,7 +24,7 @@ On the local network Clowd also announces itself over mDNS (Bonjour), so the app
 1. Load a model (any model works; a small one such as Qwen3.5 2B keeps answers quick).
 2. Open **Settings → Remote access** and switch **Remote access** on.
 3. Choose the modes you want: **Local network**, **Tailscale**, or both.
-4. In the companion app: **Add computer → Scan QR code**, and point the camera at the code.
+4. In the companion app: **Pair with your computer → Scan QR code** (or **Servers → Pair server** to add another), and point the camera at the code. **Paste pairing link** works too.
 
 Changes on this page apply immediately; there is no Save button. Turning remote access on generates an access token if you don't have one yet (the same token as **Settings → API**).
 
