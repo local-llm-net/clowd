@@ -72,6 +72,17 @@ Read-only paths that reflect the resolved data dir.
 | `authToken` | `""` | Bearer token; empty = no auth (fine on loopback). |
 | `corsOrigins` | `["http://localhost:*", "http://127.0.0.1:*"]` | Allowed browser origins (`:*` = any port), so arbitrary websites cannot drive your local model. |
 
+## Remote access (beta)
+
+Applied immediately from **Settings → Remote access** (no Save needed). See [Remote access & mobile companion](../guides/remote-access.md).
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `remote.enabled` | `false` | Make the API reachable from other devices (also keeps the API server running). Generates `authToken` if empty. |
+| `remote.lan` | `true` | Local network mode: listen on `0.0.0.0` and advertise `_localllm._tcp` over mDNS. |
+| `remote.tailscale` | `true` | Tailscale mode: include Tailscale addresses in the pairing link; with `lan` off, listen on `127.0.0.1` + the Tailscale IP only. |
+| `remote.tailscaleHttps` | `false` | Keep a `tailscale serve --https=443` mapping to the API port while remote access and Tailscale mode are on. |
+
 ## Tools
 
 | Field | Default | Description |

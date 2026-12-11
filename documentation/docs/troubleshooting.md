@@ -34,6 +34,10 @@ Usually the model hit its `maxTokens` limit. Bump it in **Settings → Inference
 - **Port in use** — change the port in **Coding → API Server**. `lsof -i :11435` shows what's holding it.
 - **Permission denied** — ports < 1024 need elevated privileges. Use 11435 or another port above 1024.
 
+## Phone companion can't connect
+
+See the troubleshooting section of [Remote access & mobile companion](guides/remote-access.md#troubleshooting): firewall ports, iOS Local Network permission, Android Wi-Fi / AP isolation, and Tailscale.
+
 ## Cursor / Continue says "model not found"
 
 Make sure the **model** field in your editor config matches what `/v1/models` returns:

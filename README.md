@@ -120,6 +120,17 @@ Clowd implements OpenAI's `/v1/chat/completions` (streaming SSE), `/v1/completio
 
 Full integration recipes are in the [Cursor](./documentation/docs/guides/using-with-cursor.md) and [Continue](./documentation/docs/guides/using-with-continue.md) guides.
 
+## Mobile companion (beta)
+
+Chat with the model running in Clowd from your phone. Turn on **Settings → Remote access (beta)**, choose **Local network** and/or **Tailscale**, and scan the QR code with the companion app (Flutter, iOS and Android; it lives in [`mobile/`](./mobile), being added). The phone does no inference: it talks to Clowd's OpenAI-compatible API with a per-install bearer token.
+
+<p align="center">
+  <img src="docs/images/clowd-remote-access.png" alt="Clowd Settings, Remote access (beta) tab: pairing QR code, pairing link, the LAN and Tailscale addresses it encodes, Local network and Tailscale modes, and the hidden access token (addresses, link and QR blurred)" width="820" />
+</p>
+<p align="center"><sub>Addresses, pairing link and QR code blurred in this screenshot.</sub></p>
+
+Local-network traffic is plain HTTP, so use it on networks you trust; Tailscale is encrypted, and Clowd can add an `https://<host>.ts.net` address via `tailscale serve` (never Funnel). Setup, security notes and troubleshooting: [Remote access & mobile companion](./documentation/docs/guides/remote-access.md).
+
 ## Documentation
 
 Hosted docs: **[docs.local-llm.net/clowd](https://docs.local-llm.net/clowd/)** (built from [`documentation/`](./documentation) with MkDocs).
@@ -127,6 +138,7 @@ Hosted docs: **[docs.local-llm.net/clowd](https://docs.local-llm.net/clowd/)** (
 - [Getting started](./documentation/docs/getting-started/install.md)
 - [Features](./documentation/docs/features/chat.md) — chat, models, RAG, coding, tools, voice
 - [API reference](./documentation/docs/reference/api.md)
+- [Remote access & mobile companion (beta)](./documentation/docs/guides/remote-access.md)
 - [Settings](./documentation/docs/reference/settings.md)
 - [Troubleshooting](./documentation/docs/troubleshooting.md)
 

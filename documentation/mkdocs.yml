@@ -107,6 +107,7 @@ nav:
       - Using with Cursor: guides/using-with-cursor.md
       - Using with Continue: guides/using-with-continue.md
       - Custom MCP server: guides/custom-mcp-server.md
+      - Remote access & mobile companion (beta): guides/remote-access.md
       - Keyboard shortcuts: guides/keyboard-shortcuts.md
   - Reference:
       - Settings: reference/settings.md
