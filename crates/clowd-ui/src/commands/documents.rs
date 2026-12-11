@@ -233,7 +233,7 @@ pub async fn process_document(
                     chunk.document_id,
                     chunk.id,
                     &chunk.text,
-                    chunk.position as u32,
+                    chunk.position,
                     &prepared.document.title,
                 ) {
                     tracing::warn!("Failed to index chunk: {}", e);

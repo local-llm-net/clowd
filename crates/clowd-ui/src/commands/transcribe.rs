@@ -182,11 +182,7 @@ pub async fn download_whisper_model(
             }
             file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
             done += n as u64;
-            let pct = if total > 0 {
-                (done * 100 / total) as i32
-            } else {
-                0
-            };
+            let pct = (done * 100).checked_div(total).unwrap_or(0) as i32;
             if pct != last_pct {
                 last_pct = pct;
                 let _ = window.emit(

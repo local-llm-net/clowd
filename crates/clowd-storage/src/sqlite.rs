@@ -3,8 +3,8 @@
 use crate::migrations::run_migrations;
 use crate::traits::Storage;
 use clowd_core::{
-    ChatSession, Chunk, ChunkId, ClowdError, DocFilter, Document, DocumentId, Job, JobFilter,
-    JobId, Result, SessionId, StoredMessage,
+    ChatSession, Chunk, ClowdError, DocFilter, Document, DocumentId, Job, JobFilter, JobId, Result,
+    SessionId, StoredMessage,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;

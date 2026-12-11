@@ -3,6 +3,12 @@
 //! A desktop application for running local LLMs with RAG capabilities,
 //! built with Tauri, Vue.js, and TailwindCSS.
 
+// The binary compiles its own copy of the library modules below (rather than
+// using `clowd_ui::...`), so items that only the library API or the
+// frontend event/serde contract uses look unused here. TODO: switch main.rs
+// to the library crate and drop this allow.
+#![allow(dead_code)]
+
 // Note: mullama declares its own #[global_allocator]; we defer to that so
 // the whole binary uses a single allocator. Don't reintroduce a local
 // mimalloc declaration unless mullama's is removed.
@@ -298,8 +304,7 @@ fn main() {
 
             // Create system tray icon
             let _tray = TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .icon_as_template(true)
+                .icon_templated(app.default_window_icon().unwrap().clone())
                 .menu(&tray_menu)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" => {

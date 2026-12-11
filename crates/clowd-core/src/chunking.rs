@@ -172,7 +172,7 @@ fn create_chunks_with_overlap(
     for text in split_texts {
         if current.is_empty() {
             current = text.clone();
-        } else if current.len() + text.len() + 1 <= config.chunk_size {
+        } else if current.len() + text.len() < config.chunk_size {
             // Merge small chunks
             current.push(' ');
             current.push_str(text);

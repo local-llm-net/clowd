@@ -2,21 +2,19 @@
 
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::{Emitter, State, Window};
 use walkdir::WalkDir;
 
 use crate::error::{CommandError, CommandResult};
 use crate::events::DownloadProgressEvent;
 use crate::state::{AppState, DefaultModelConfig};
+use crate::utils::format_file_size;
 
 // Re-import from the models module (not commands::models)
 use crate::models::catalog::{
-    get_catalog, get_compatibility, get_default_chat_model, get_default_embedding_model,
-    get_default_vision_model, get_models_by_type, CatalogModel, CompatibilityTier, ModelType,
-    SizeTier,
+    get_catalog, get_compatibility, get_models_by_type, CatalogModel, CompatibilityTier, ModelType,
 };
-use crate::models::manager::ModelManager;
 
 /// Model status
 #[derive(Clone, Serialize)]
@@ -286,23 +284,6 @@ pub async fn is_model_loaded(state: State<'_, Arc<AppState>>) -> CommandResult<b
 #[tauri::command]
 pub async fn is_embedding_model_loaded(state: State<'_, Arc<AppState>>) -> CommandResult<bool> {
     Ok(*state.embedding_loaded.read().await)
-}
-
-/// Format file size to human readable
-fn format_file_size(bytes: u64) -> String {
-    const KB: u64 = 1024;
-    const MB: u64 = KB * 1024;
-    const GB: u64 = MB * 1024;
-
-    if bytes >= GB {
-        format!("{:.1} GB", bytes as f64 / GB as f64)
-    } else if bytes >= MB {
-        format!("{:.1} MB", bytes as f64 / MB as f64)
-    } else if bytes >= KB {
-        format!("{:.1} KB", bytes as f64 / KB as f64)
-    } else {
-        format!("{} B", bytes)
-    }
 }
 
 // ===================== CATALOG COMMANDS =====================

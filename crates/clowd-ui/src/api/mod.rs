@@ -6,5 +6,5 @@
 
 mod provider;
 
-pub use clowd_api::{ApiServer, ApiServerConfig, ApiServerError};
+pub use clowd_api::{ApiServer, ApiServerConfig};
 pub use provider::AppStateProvider;

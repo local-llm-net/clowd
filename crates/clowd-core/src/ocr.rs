@@ -228,7 +228,7 @@ pub fn ocr_pdf(pdf_bytes: &[u8]) -> Result<String> {
             .collect();
 
         // Sort to maintain page order
-        page_files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+        page_files.sort_by_key(|a| a.file_name());
 
         for (page_num, entry) in page_files.iter().enumerate() {
             let img_path = entry.path();

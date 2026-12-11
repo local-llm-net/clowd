@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn test_can_load() {
         let manager = ModelManager::with_budget(4 * 1024 * 1024 * 1024); // 4GB
-        assert!(manager.can_load(1 * 1024 * 1024 * 1024)); // 1GB
+        assert!(manager.can_load(1024 * 1024 * 1024)); // 1GB
         assert!(!manager.can_load(5 * 1024 * 1024 * 1024)); // 5GB
     }
 

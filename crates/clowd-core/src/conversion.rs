@@ -570,7 +570,7 @@ fn ocr_pdf_bytes_tesseract(bytes: &[u8], language: &str) -> Result<String> {
             .collect();
 
         // Sort by filename to maintain page order
-        page_files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+        page_files.sort_by_key(|a| a.file_name());
 
         for (page_num, entry) in page_files.iter().enumerate() {
             let img_path = entry.path();
@@ -714,11 +714,9 @@ fn extract_text_from_docx_xml(xml: &str) -> String {
                     }
                 }
             }
-            Ok(quick_xml::events::Event::Text(e)) => {
-                if in_text {
-                    if let Ok(t) = e.unescape() {
-                        text.push_str(&t);
-                    }
+            Ok(quick_xml::events::Event::Text(e)) if in_text => {
+                if let Ok(t) = e.unescape() {
+                    text.push_str(&t);
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
@@ -743,24 +741,18 @@ fn extract_docx_title(xml: &str) -> Option<String> {
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(quick_xml::events::Event::Start(ref e)) => {
-                if e.local_name().as_ref() == b"title" {
-                    in_title = true;
+            Ok(quick_xml::events::Event::Start(ref e)) if e.local_name().as_ref() == b"title" => {
+                in_title = true;
+            }
+            Ok(quick_xml::events::Event::End(ref e)) if e.local_name().as_ref() == b"title" => {
+                in_title = false;
+                if !title.is_empty() {
+                    return Some(title);
                 }
             }
-            Ok(quick_xml::events::Event::End(ref e)) => {
-                if e.local_name().as_ref() == b"title" {
-                    in_title = false;
-                    if !title.is_empty() {
-                        return Some(title);
-                    }
-                }
-            }
-            Ok(quick_xml::events::Event::Text(e)) => {
-                if in_title {
-                    if let Ok(t) = e.unescape() {
-                        title.push_str(&t);
-                    }
+            Ok(quick_xml::events::Event::Text(e)) if in_title => {
+                if let Ok(t) = e.unescape() {
+                    title.push_str(&t);
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,

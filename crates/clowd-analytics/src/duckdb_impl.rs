@@ -143,7 +143,7 @@ impl Analytics for DuckDbAnalytics {
         Ok(rows)
     }
 
-    fn query_latency(&self, filter: &LatencyFilter) -> Result<Vec<LatencyRow>> {
+    fn query_latency(&self, _filter: &LatencyFilter) -> Result<Vec<LatencyRow>> {
         let conn = self.conn.lock().unwrap();
 
         let sql = "SELECT

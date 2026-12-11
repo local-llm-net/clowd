@@ -96,8 +96,7 @@ impl Config {
         std::fs::create_dir_all(&config_dir)?;
 
         let config_path = config_dir.join("config.toml");
-        let contents = toml::to_string_pretty(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let contents = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
 
         std::fs::write(&config_path, contents)?;
         info!("Saved configuration to {}", config_path.display());
@@ -310,8 +309,8 @@ impl Theme {
         }
     }
 
-    /// Parse a theme from a string.
-    pub fn from_str(s: &str) -> Self {
+    /// Parse a theme from a string (case-insensitive); unknown values fall back to dark.
+    pub fn parse(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "light" => Theme::Light,
             "system" => Theme::System,
@@ -345,10 +344,10 @@ mod tests {
 
     #[test]
     fn test_theme_parsing() {
-        assert_eq!(Theme::from_str("dark"), Theme::Dark);
-        assert_eq!(Theme::from_str("LIGHT"), Theme::Light);
-        assert_eq!(Theme::from_str("system"), Theme::System);
-        assert_eq!(Theme::from_str("invalid"), Theme::Dark);
+        assert_eq!(Theme::parse("dark"), Theme::Dark);
+        assert_eq!(Theme::parse("LIGHT"), Theme::Light);
+        assert_eq!(Theme::parse("system"), Theme::System);
+        assert_eq!(Theme::parse("invalid"), Theme::Dark);
     }
 
     #[test]

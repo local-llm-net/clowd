@@ -20,6 +20,10 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{oneshot, Mutex};
 use tracing::{debug, error, info, warn};
 
+/// In-flight JSON-RPC requests, keyed by request id, awaiting their response.
+type PendingMap =
+    Arc<Mutex<HashMap<u64, oneshot::Sender<std::result::Result<serde_json::Value, String>>>>>;
+
 /// A tool definition (MCP-style schema).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolDefinition {
@@ -97,8 +101,7 @@ struct McpConnection {
     name: String,
     stdin: Mutex<ChildStdin>,
     next_id: AtomicU64,
-    pending:
-        Arc<Mutex<HashMap<u64, oneshot::Sender<std::result::Result<serde_json::Value, String>>>>>,
+    pending: PendingMap,
     tools: Vec<ToolDefinition>,
     #[allow(dead_code)]
     child: Mutex<Child>,
@@ -123,9 +126,7 @@ impl McpConnection {
         let stdout = child.stdout.take().ok_or_else(|| "no stdout".to_string())?;
         let stderr = child.stderr.take();
 
-        let pending: Arc<
-            Mutex<HashMap<u64, oneshot::Sender<std::result::Result<serde_json::Value, String>>>>,
-        > = Arc::new(Mutex::new(HashMap::new()));
+        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
         let pending_for_reader = pending.clone();
         let name_for_reader = config.name.clone();
         tokio::spawn(async move {

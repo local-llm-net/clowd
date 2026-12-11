@@ -101,7 +101,7 @@ pub async fn search_documents(
                             document_id: doc.id,
                             title: doc.title.clone(),
                             chunk_text: chunk.text,
-                            chunk_position: chunk.position as u32,
+                            chunk_position: chunk.position,
                         },
                     );
                 }

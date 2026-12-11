@@ -136,8 +136,10 @@ mod tests {
 
     #[test]
     fn exposed_hosts_are_detected() {
-        let mut c = ApiServerConfig::default();
-        c.host = "0.0.0.0".into();
+        let mut c = ApiServerConfig {
+            host: "0.0.0.0".into(),
+            ..Default::default()
+        };
         assert!(!c.is_loopback());
         c.host = "::1".into();
         assert!(c.is_loopback());
