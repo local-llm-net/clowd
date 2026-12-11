@@ -184,8 +184,28 @@ fn get_available_storage() -> u64 {
         }
     }
 
+    #[cfg(not(unix))]
+    {
+        if let Some(available) = disk_available_for(&data_dir) {
+            return available;
+        }
+    }
+
     // Fallback: assume 100GB available
     100 * 1024 * 1024 * 1024
+}
+
+/// Free space on the disk holding `path`: the disk whose mount point is the
+/// longest prefix of the path (e.g. `C:\` for `C:\Users\me\AppData\Local`).
+#[cfg(not(unix))]
+fn disk_available_for(path: &std::path::Path) -> Option<u64> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    disks
+        .list()
+        .iter()
+        .filter(|disk| path.starts_with(disk.mount_point()))
+        .max_by_key(|disk| disk.mount_point().as_os_str().len())
+        .map(|disk| disk.available_space())
 }
 
 #[cfg(unix)]
