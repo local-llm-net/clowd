@@ -22,7 +22,8 @@ jobs:
           - os: ubuntu-22.04
             os-label: Linux x86_64
             target: x86_64-unknown-linux-gnu
-            bundle-args: ""
+            # Bundle the llama.cpp/ggml shared libraries into the deb/AppImage.
+            bundle-args: "--config tauri.bundle-linux.conf.json"
           - os: windows-latest
             os-label: Windows x86_64
             target: x86_64-pc-windows-msvc

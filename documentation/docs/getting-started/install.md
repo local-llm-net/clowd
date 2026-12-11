@@ -69,6 +69,10 @@ To produce a distributable bundle:
 ```bash
 cargo tauri build -p clowd-ui
 # Artifacts land under target/release/bundle/
+
+# On Linux, include the bundle config so the .deb/AppImage ship the
+# llama.cpp/ggml shared libraries (needs a release build of them first):
+cargo tauri build -p clowd-ui --config crates/clowd-ui/tauri.bundle-linux.conf.json
 ```
 
 ## What gets installed

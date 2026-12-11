@@ -79,6 +79,8 @@ cd clowd/crates/clowd-ui
 
 cargo tauri dev      # development build with hot reload
 cargo tauri build    # installers land in target/release/bundle/
+# Linux: add the bundle config so the .deb/AppImage ship the llama.cpp libraries
+cargo tauri build --config tauri.bundle-linux.conf.json
 ```
 
 On Linux, llama.cpp is built as shared libraries with runtime CPU-variant selection (AVX2 / AVX-512 / AVX-VNNI ...); the .deb and AppImage bundle them under `usr/lib/Clowd`, and `target/release/clowd` finds them next to itself, so no `LD_LIBRARY_PATH` is needed.
