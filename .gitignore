@@ -26,3 +26,6 @@ credentials/
 *.log
 documentation/site/
 
+
+# Frontend dependencies (installed by `npm ci`)
+node_modules/
