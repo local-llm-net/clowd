@@ -26,6 +26,7 @@ clowd-scripting.workspace = true
 # Tauri
 tauri.workspace = true
 tauri-plugin-notification.workspace = true
+tauri-plugin-dialog.workspace = true
 
 # Async runtime
 tokio.workspace = true

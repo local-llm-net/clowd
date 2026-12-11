@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-cli/config.schema.json",
+  "bundle": {
+    "resources": {
+      "../../target/release/libllama.so.1": "libllama.so.1",
+      "../../target/release/libllama-common.so.1": "libllama-common.so.1",
+      "../../target/release/libmtmd.so.1": "libmtmd.so.1",
+      "../../target/release/libggml.so.1": "libggml.so.1",
+      "../../target/release/libggml-base.so.1": "libggml-base.so.1",
+      "../../target/release/libggml-cpu-*.so": "./"
+    }
+  }
+}

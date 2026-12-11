@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { open } from '@tauri-apps/plugin-dialog'
+import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { useDocumentsStore } from '@/stores/documents'
 import { useToastStore } from '@/stores/toast'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
@@ -18,7 +18,7 @@ onMounted(async () => {
 })
 
 async function handleAddDocument() {
-  const selected = await open({
+  const selected = await openFileDialog({
     multiple: false,
     filters: [{
       name: 'Documents',

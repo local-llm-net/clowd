@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { open } from '@tauri-apps/plugin-dialog'
+import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import { useChatStore } from '@/stores/chat'
 import { useToolsStore } from '@/stores/tools'
@@ -183,7 +183,7 @@ watch(
 
 async function openFilePicker() {
   try {
-    const selected = await open({
+    const selected = await openFileDialog({
       multiple: true,
       filters: [
         {

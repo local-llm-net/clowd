@@ -37,6 +37,51 @@ fn clowd_home() -> std::path::PathBuf {
         .expect("Could not determine home directory")
 }
 
+/// Register the runtime-selected CPU backends (libggml-cpu-<isa>.so) when
+/// they are not next to the executable.
+///
+/// `ggml_backend_load_all()` (called by `mullama::backend_init`) only scans
+/// the executable's directory and the working directory. That covers dev
+/// builds (target/<profile>/), but the .deb and AppImage install the binary to
+/// usr/bin and the libraries to usr/lib/Clowd, so point ggml there first.
+/// Without a CPU backend no model can load.
+fn load_bundled_cpu_backends() {
+    #[cfg(target_os = "linux")]
+    {
+        extern "C" {
+            fn ggml_backend_load_all_from_path(dir_path: *const std::os::raw::c_char);
+        }
+        fn has_cpu_variants(dir: &std::path::Path) -> bool {
+            std::fs::read_dir(dir)
+                .map(|entries| {
+                    entries.flatten().any(|e| {
+                        let name = e.file_name();
+                        let name = name.to_string_lossy();
+                        name.starts_with("libggml-cpu-") && name.ends_with(".so")
+                    })
+                })
+                .unwrap_or(false)
+        }
+        let Some(exe_dir) = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.canonicalize().ok())
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        else {
+            return;
+        };
+        if has_cpu_variants(&exe_dir) {
+            return;
+        }
+        let bundled = exe_dir.join("../lib/Clowd");
+        if has_cpu_variants(&bundled) {
+            if let Ok(dir) = std::ffi::CString::new(bundled.to_string_lossy().as_bytes()) {
+                info!("Loading ggml CPU backends from {}", bundled.display());
+                unsafe { ggml_backend_load_all_from_path(dir.as_ptr()) };
+            }
+        }
+    }
+}
+
 fn main() {
     // Initialize logging
     tracing_subscriber::fmt()
@@ -51,6 +96,7 @@ fn main() {
     // Initialize the llama/ggml backend once, on the main thread, before any
     // model is loaded from a worker thread. This is mullama's intended startup
     // step and avoids initializing native backends off the main thread.
+    load_bundled_cpu_backends();
     clowd_inference::mullama::backend_init();
 
     // Setup data directory
@@ -229,6 +275,7 @@ fn main() {
     // Run Tauri application
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
         .setup(|app| {
             // Build system tray menu
