@@ -3,6 +3,7 @@ export * from './chat'
 export * from './documents'
 export * from './models'
 export * from './settings'
+export * from './remote'
 
 // System types
 export interface SystemInfo {

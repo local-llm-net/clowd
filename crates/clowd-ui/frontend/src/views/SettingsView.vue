@@ -7,18 +7,20 @@ import { useToolsStore } from '@/stores/tools'
 import { useToastStore } from '@/stores/toast'
 import type { McpServerEntry, SettingsTab } from '@/types'
 import HelpIcon from '@/components/ui/HelpIcon.vue'
+import RemoteAccessPanel from '@/components/settings/RemoteAccessPanel.vue'
 
 const settingsStore = useSettingsStore()
 const toolsStore = useToolsStore()
 const toastStore = useToastStore()
 
-const tabs: { id: SettingsTab; label: string }[] = [
+const tabs: { id: SettingsTab; label: string; badge?: string }[] = [
   { id: 'inference', label: 'Performance' },
   { id: 'models', label: 'Models' },
   { id: 'storage', label: 'Storage' },
   { id: 'chunking', label: 'Document Processing' },
   { id: 'retrieval', label: 'Search' },
   { id: 'api', label: 'API' },
+  { id: 'remote', label: 'Remote access', badge: 'beta' },
   { id: 'tools', label: 'Tools' },
   { id: 'privacy', label: 'Privacy' },
   { id: 'appearance', label: 'Appearance' },
@@ -154,13 +156,11 @@ function removeCorsOrigin(i: number) {
   settingsStore.updateApi('corsOrigins', list)
 }
 
-function regenerateAuthToken() {
-  const token =
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : Math.random().toString(36).slice(2) + Date.now().toString(36)
+async function regenerateAuthToken() {
+  // 32 random bytes from the OS CSPRNG, base64url (saved with the form).
+  const token = await invoke<string>('generate_api_token')
   settingsStore.updateApi('authToken', token)
-  toastStore.success('New token generated')
+  toastStore.success('New token generated: save to apply')
 }
 
 async function copyAuthToken() {
@@ -246,6 +246,11 @@ watch(
         @click="settingsStore.setTab(tab.id)"
       >
         {{ tab.label }}
+        <span
+          v-if="tab.badge"
+          class="ml-1 px-1 rounded text-xxs uppercase font-semibold"
+          :class="settingsStore.currentTab === tab.id ? 'bg-white/20' : 'bg-warning/20 text-warning'"
+        >{{ tab.badge }}</span>
       </button>
     </div>
 
@@ -677,7 +682,10 @@ watch(
                       unreachable
                     </span>
                   </div>
-                  <div class="text-sm text-text-secondary">Start the local HTTP API server</div>
+                  <div class="text-sm text-text-secondary">
+                    Start the local HTTP API server<template v-if="settingsStore.data.remote.enabled">
+                      (kept running while Remote access is on)</template>
+                  </div>
                 </div>
               </div>
               <button
@@ -767,6 +775,11 @@ watch(
               <button class="btn-secondary text-sm" @click="addCorsOrigin">Add</button>
             </div>
           </div>
+        </div>
+
+        <!-- Remote access (beta) -->
+        <div v-else-if="settingsStore.currentTab === 'remote'" key="remote">
+          <RemoteAccessPanel />
         </div>
 
         <!-- Tools Settings -->

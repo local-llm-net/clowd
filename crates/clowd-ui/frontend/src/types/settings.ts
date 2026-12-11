@@ -5,6 +5,7 @@ export type SettingsTab =
   | 'chunking'
   | 'retrieval'
   | 'api'
+  | 'remote'
   | 'tools'
   | 'privacy'
   | 'appearance'
@@ -62,6 +63,14 @@ export interface ApiSettings {
   corsOrigins: string[]
 }
 
+/** Remote access (beta): phone companion over LAN / Tailscale. */
+export interface RemoteSettings {
+  enabled: boolean
+  lan: boolean
+  tailscale: boolean
+  tailscaleHttps: boolean
+}
+
 export interface McpServerEntry {
   name: string
   command: string
@@ -100,6 +109,7 @@ export interface SettingsData {
   tools: ToolsSettings
   privacy: PrivacySettings
   appearance: AppearanceSettings
+  remote: RemoteSettings
 }
 
 // Mirrors SettingsData::default() in src/commands/settings.rs (the backend
@@ -167,5 +177,11 @@ export const defaultSettings: SettingsData = {
   appearance: {
     theme: 'system',
     fontSize: 14,
+  },
+  remote: {
+    enabled: false,
+    lan: true,
+    tailscale: true,
+    tailscaleHttps: false,
   },
 }
