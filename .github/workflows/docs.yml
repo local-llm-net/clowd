@@ -19,6 +19,10 @@ concurrency:
 
 jobs:
   deploy:
+    # GitHub Pages isn't enabled for this repo (docs are meant for
+    # docs.local-llm.net/clowd/). Set the repo variable DOCS_PAGES=true once
+    # Pages is configured; CI's "Docs build" job still checks every push.
+    if: ${{ vars.DOCS_PAGES == 'true' }}
     runs-on: ubuntu-22.04
     environment:
       name: github-pages
