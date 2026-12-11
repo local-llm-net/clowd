@@ -1,0 +1,23 @@
+[package]
+name = "clowd-remote"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Remote access for Clowd: LAN/Tailscale detection, pairing URI + QR, mDNS advertising"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["process", "time", "io-util"] }
+# Same versions mullama uses for its pairing support.
+mdns-sd = { version = "0.22", default-features = false }
+if-addrs = "0.15"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+base64 = "0.22"
+percent-encoding = "2.3"
+gethostname = "1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }

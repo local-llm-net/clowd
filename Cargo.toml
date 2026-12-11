@@ -10,6 +10,7 @@ members = [
     "crates/clowd-tools",
     "crates/clowd-api",
     "crates/clowd-scripting",
+    "crates/clowd-remote",
     "crates/clowd-ui",
 ]
 
@@ -81,3 +82,4 @@ clowd-audio = { path = "crates/clowd-audio" }
 clowd-tools = { path = "crates/clowd-tools" }
 clowd-api = { path = "crates/clowd-api" }
 clowd-scripting = { path = "crates/clowd-scripting" }
+clowd-remote = { path = "crates/clowd-remote" }

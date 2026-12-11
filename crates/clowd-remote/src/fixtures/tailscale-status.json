@@ -1,0 +1,83 @@
+{
+  "Version": "1.104.7-tfb3b9b296-g0651cc45e",
+  "TUN": true,
+  "BackendState": "Running",
+  "HaveNodeKey": true,
+  "AuthURL": "",
+  "TailscaleIPs": [
+    "100.101.102.103",
+    "fd7a:115c:a1e0::1234:5678"
+  ],
+  "Self": {
+    "ID": "nExampleNode11CNTRL",
+    "PublicKey": "nodekey:0000000000000000000000000000000000000000000000000000000000000000",
+    "HostName": "laptop",
+    "DNSName": "laptop.example-tailnet.ts.net.",
+    "OS": "linux",
+    "UserID": 1234567890,
+    "TailscaleIPs": [
+      "100.101.102.103",
+      "fd7a:115c:a1e0::1234:5678"
+    ],
+    "AllowedIPs": [
+      "100.101.102.103/32",
+      "fd7a:115c:a1e0::1234:5678/128"
+    ],
+    "Addrs": [
+      "192.168.1.20:41641"
+    ],
+    "CurAddr": "",
+    "Relay": "fra",
+    "RxBytes": 0,
+    "TxBytes": 0,
+    "Created": "2026-01-01T00:00:00Z",
+    "LastWrite": "0001-01-01T00:00:00Z",
+    "LastSeen": "0001-01-01T00:00:00Z",
+    "LastHandshake": "0001-01-01T00:00:00Z",
+    "Online": true,
+    "ExitNode": false,
+    "ExitNodeOption": false,
+    "Active": false,
+    "PeerAPIURL": [
+      "http://100.101.102.103:44123"
+    ],
+    "Capabilities": [
+      "https"
+    ],
+    "InNetworkMap": true,
+    "InMagicSock": false,
+    "InEngine": false,
+    "KeyExpiry": "2027-06-01T00:00:00Z"
+  },
+  "Health": [],
+  "MagicDNSSuffix": "example-tailnet.ts.net",
+  "CurrentTailnet": {
+    "Name": "user@example.com",
+    "MagicDNSSuffix": "example-tailnet.ts.net",
+    "MagicDNSEnabled": true
+  },
+  "CertDomains": [
+    "laptop.example-tailnet.ts.net"
+  ],
+  "Peer": {
+    "nodekey:1111111111111111111111111111111111111111111111111111111111111111": {
+      "ID": "nPhoneNode11CNTRL",
+      "HostName": "phone",
+      "DNSName": "phone.example-tailnet.ts.net.",
+      "OS": "iOS",
+      "TailscaleIPs": [
+        "100.90.80.70",
+        "fd7a:115c:a1e0::aaaa:bbbb"
+      ],
+      "Online": true
+    }
+  },
+  "User": {
+    "1234567890": {
+      "ID": 1234567890,
+      "LoginName": "user@example.com",
+      "DisplayName": "Example User"
+    }
+  },
+  "ClientVersion": null
+}
