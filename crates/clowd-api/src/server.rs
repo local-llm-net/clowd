@@ -10,7 +10,7 @@ use axum::{
     Router,
 };
 use tokio::sync::{oneshot, RwLock};
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tracing::{error, info};
 
 use crate::auth::{require_auth, AuthState};
@@ -28,6 +28,8 @@ pub enum ApiServerError {
     AlreadyRunning,
     #[error("server not running")]
     NotRunning,
+    #[error("refusing to listen on {0} without an auth token; set one in Settings -> API or use 127.0.0.1")]
+    InsecureBind(String),
 }
 
 pub struct ApiServer {
@@ -53,6 +55,10 @@ impl ApiServer {
             return Err(ApiServerError::AlreadyRunning);
         }
 
+        if !self.config.is_loopback() && self.config.api_key.is_none() {
+            return Err(ApiServerError::InsecureBind(self.config.host.clone()));
+        }
+
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
         let router = self.build_router(provider);
 
@@ -60,9 +66,16 @@ impl ApiServer {
             .parse()
             .map_err(|e| ApiServerError::InvalidAddress(format!("{}", e)))?;
 
-        let listener = tokio::net::TcpListener::bind(addr)
-            .await
-            .map_err(|e| ApiServerError::BindFailed(e.to_string()))?;
+        let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AddrInUse {
+                ApiServerError::BindFailed(format!(
+                    "port {} is already in use (another Clowd or server?); pick another port in Settings -> API",
+                    self.config.port
+                ))
+            } else {
+                ApiServerError::BindFailed(e.to_string())
+            }
+        })?;
 
         info!(
             "API server starting on http://{}:{}",
@@ -161,15 +174,13 @@ fn build_cors(config: &ApiServerConfig) -> CorsLayer {
             .allow_headers(Any)
             .allow_origin(Any);
     }
-    let origins: Vec<HeaderValue> = config
-        .cors_origins
-        .iter()
-        .filter_map(|o| o.parse::<HeaderValue>().ok())
-        .collect();
+    let matcher = config.clone();
     CorsLayer::new()
         .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
         .allow_headers(Any)
-        .allow_origin(origins)
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+            origin.to_str().map(|o| matcher.origin_allowed(o)).unwrap_or(false)
+        }))
 }
 
 impl Default for ApiServer {

@@ -91,17 +91,7 @@ impl AppState {
         data_dir: PathBuf,
         settings: SettingsData,
     ) -> Self {
-        let api_config = ApiServerConfig {
-            enabled: settings.api.api_enabled,
-            port: settings.api.api_port as u16,
-            host: settings.api.api_host.clone(),
-            api_key: if settings.api.auth_token.is_empty() {
-                None
-            } else {
-                Some(settings.api.auth_token.clone())
-            },
-            cors_origins: settings.api.cors_origins.clone(),
-        };
+        let api_config: ApiServerConfig = settings.api_config();
         Self {
             storage,
             engine,

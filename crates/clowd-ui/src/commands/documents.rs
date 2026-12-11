@@ -53,8 +53,9 @@ pub async fn list_documents(state: State<'_, Arc<AppState>>) -> CommandResult<Ve
         let preview = state.storage.get_chunks(doc.id)
             .ok()
             .and_then(|chunks| chunks.first().map(|c| {
-                if c.text.len() > 150 {
-                    format!("{}...", &c.text[..150])
+                // Truncate on a char boundary (byte slicing panics on UTF-8).
+                if c.text.chars().count() > 150 {
+                    format!("{}...", c.text.chars().take(150).collect::<String>())
                 } else {
                     c.text.clone()
                 }
@@ -163,8 +164,15 @@ pub async fn process_document(
         total_chunks: None,
     });
 
-    // Prepare the document (convert and chunk)
-    let options = IngestionOptions::default();
+    // Prepare the document (convert and chunk) with Settings -> Documents.
+    let mut options = IngestionOptions::default();
+    {
+        let c = &state.settings.read().await.chunking;
+        options.chunking_config.chunk_size = (c.chunk_size as usize).max(64);
+        options.chunking_config.chunk_overlap =
+            (c.chunk_overlap as usize).min(options.chunking_config.chunk_size / 2);
+        options.chunking_config.min_chunk_size = c.min_chunk_size as usize;
+    }
     let prepared = prepare_file(&path, options)
         .map_err(|e| CommandError::storage(format!("Failed to prepare document: {}", e)))?;
 

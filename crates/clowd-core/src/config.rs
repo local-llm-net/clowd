@@ -170,13 +170,13 @@ fn default_temperature() -> f32 {
     0.7
 }
 fn default_top_p() -> f32 {
-    0.9
+    0.95
 }
 fn default_top_k() -> u32 {
     40
 }
 fn default_batch_size() -> usize {
-    512
+    2048
 }
 fn default_true() -> bool {
     true
@@ -185,13 +185,13 @@ fn default_true() -> bool {
 impl Default for InferenceConfig {
     fn default() -> Self {
         Self {
-            default_context_size: 4096,
+            default_context_size: 8192,
             max_tokens: 2048,
             prefer_gpu: true,
             temperature: 0.7,
-            top_p: 0.9,
+            top_p: 0.95,
             top_k: 40,
-            batch_size: 512,
+            batch_size: 2048,
             n_threads: 0,
             use_mmap: true,
         }
@@ -214,9 +214,9 @@ pub struct ChunkingConfig {
 impl Default for ChunkingConfig {
     fn default() -> Self {
         Self {
-            chunk_size: 512,
-            chunk_overlap: 50,
-            min_chunk_size: 50,
+            chunk_size: 1000,
+            chunk_overlap: 150,
+            min_chunk_size: 100,
         }
     }
 }
@@ -242,7 +242,7 @@ impl Default for RetrievalConfig {
         Self {
             keyword_weight: 0.5,
             semantic_weight: 0.5,
-            top_k: 10,
+            top_k: 5,
             rrf_k: 60.0,
         }
     }
@@ -265,7 +265,7 @@ impl Default for ApiConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            port: 11434,
+            port: 11435,
             host: "127.0.0.1".to_string(),
         }
     }
@@ -284,7 +284,7 @@ pub struct AppearanceConfig {
 impl Default for AppearanceConfig {
     fn default() -> Self {
         Self {
-            theme: Theme::Dark,
+            theme: Theme::System,
             font_size: 14,
         }
     }
@@ -327,12 +327,13 @@ mod tests {
     #[test]
     fn test_default_config() {
         let config = Config::default();
-        assert_eq!(config.inference.default_context_size, 4096);
+        assert_eq!(config.inference.default_context_size, 8192);
         assert_eq!(config.inference.temperature, 0.7);
-        assert_eq!(config.chunking.chunk_size, 512);
+        assert_eq!(config.chunking.chunk_size, 1000);
         assert_eq!(config.retrieval.keyword_weight, 0.5);
         assert!(!config.api.enabled);
-        assert_eq!(config.appearance.theme, Theme::Dark);
+        assert_eq!(config.api.port, 11435);
+        assert_eq!(config.appearance.theme, Theme::System);
     }
 
     #[test]

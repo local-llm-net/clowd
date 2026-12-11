@@ -2,7 +2,7 @@
 
 When the API server is started (Coding → API Server → Start), Clowd serves OpenAI-, Anthropic-, and Ollama-compatible endpoints on `http://<host>:<port>`.
 
-Base URL examples: `http://localhost:11434`, `http://localhost:11434/v1` (OpenAI).
+Base URL examples: `http://localhost:11435`, `http://localhost:11435/v1` (OpenAI).
 
 ## Authentication
 
@@ -118,7 +118,7 @@ Returns Anthropic's `Message` shape with `content: [{"type":"text","text":"…"}
 ## Health
 
 ```bash
-curl http://localhost:11434/health
+curl http://localhost:11435/health
 # {"status":"ok","service":"clowd-api"}
 ```
 

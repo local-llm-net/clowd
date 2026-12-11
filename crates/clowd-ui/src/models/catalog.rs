@@ -100,18 +100,98 @@ pub fn get_catalog() -> Vec<CatalogModel> {
     vec![
         // === CHAT MODELS (smallest to largest) ===
 
-        // Default: Qwen3 0.6B - Fast, capable, good default
+        // Qwen3 0.6B - smallest, for very low-memory machines
         CatalogModel {
             ollama_name: "qwen3:0.6b".to_string(),
             display_name: "Qwen3 0.6B".to_string(),
-            description: "Fast and capable default model".to_string(),
+            description: "Smallest option for very low-memory machines".to_string(),
             params: "0.6B".to_string(),
             model_type: ModelType::Chat,
             size_tier: SizeTier::Tiny,
-            is_default: true,
-            tags: vec!["chat".into(), "fast".into(), "default".into()],
+            is_default: false,
+            tags: vec!["chat".into(), "fast".into()],
             capabilities: ModelCapabilities {
                 tools: false,
+                thinking: false,
+                vision: false,
+                coding: true,
+                multilingual: true,
+            },
+        },
+
+        // Qwen3.5 0.8B (Apache-2.0) - tiny current-generation model
+        CatalogModel {
+            ollama_name: "qwen3.5:0.8b".to_string(),
+            display_name: "Qwen3.5 0.8B".to_string(),
+            description: "Tiny and very fast; fine for simple questions (1.3 GB download)".to_string(),
+            params: "0.8B".to_string(),
+            model_type: ModelType::Chat,
+            size_tier: SizeTier::Tiny,
+            is_default: false,
+            tags: vec!["chat".into(), "fast".into(), "apache-2.0".into()],
+            capabilities: ModelCapabilities {
+                tools: true,
+                thinking: true,
+                vision: false,
+                coding: true,
+                multilingual: true,
+            },
+        },
+
+        // Qwen3.5 2B (Apache-2.0) - for 8 GB machines
+        CatalogModel {
+            ollama_name: "qwen3.5:2b".to_string(),
+            display_name: "Qwen3.5 2B".to_string(),
+            description: "Lighter on memory than 4B for 8 GB laptops (2.7 GB download)".to_string(),
+            params: "2B".to_string(),
+            model_type: ModelType::Chat,
+            size_tier: SizeTier::Small,
+            is_default: false,
+            tags: vec!["chat".into(), "apache-2.0".into()],
+            capabilities: ModelCapabilities {
+                tools: true,
+                thinking: true,
+                vision: false,
+                coding: true,
+                multilingual: true,
+            },
+        },
+
+        // Recommended default: Qwen3.5 4B (Apache-2.0, Feb 2026). Strongest
+        // permissively licensed model that runs comfortably on a CPU laptop:
+        // 2.65 GB weights (3.3 GB pull incl. the unused vision projector),
+        // ~3.5 GB RAM at 8K context (its hybrid attention
+        // keeps the KV cache tiny), ~10 tok/s on 8 laptop P-cores.
+        CatalogModel {
+            ollama_name: "qwen3.5:4b".to_string(),
+            display_name: "Qwen3.5 4B".to_string(),
+            description: "Recommended: best quality for laptops, needs ~4 GB free RAM (3.3 GB download)".to_string(),
+            params: "4B".to_string(),
+            model_type: ModelType::Chat,
+            size_tier: SizeTier::Medium,
+            is_default: true,
+            tags: vec!["chat".into(), "recommended".into(), "default".into(), "apache-2.0".into()],
+            capabilities: ModelCapabilities {
+                tools: true,
+                thinking: true,
+                vision: false,
+                coding: true,
+                multilingual: true,
+            },
+        },
+
+        // Qwen3 4B Instruct 2507 (Apache-2.0) - pure attention alternative
+        CatalogModel {
+            ollama_name: "qwen3:4b-instruct".to_string(),
+            display_name: "Qwen3 4B Instruct 2507".to_string(),
+            description: "Proven 4B instruct model (2.5 GB download)".to_string(),
+            params: "4B".to_string(),
+            model_type: ModelType::Chat,
+            size_tier: SizeTier::Medium,
+            is_default: false,
+            tags: vec!["chat".into(), "instruct".into(), "apache-2.0".into()],
+            capabilities: ModelCapabilities {
+                tools: true,
                 thinking: false,
                 vision: false,
                 coding: true,
@@ -390,7 +470,7 @@ pub fn get_catalog() -> Vec<CatalogModel> {
             params: "1.3B".to_string(),
             model_type: ModelType::Coding,
             size_tier: SizeTier::Small,
-            is_default: true,
+            is_default: false,
             tags: vec!["coding".into(), "completion".into(), "fast".into(), "default".into()],
             capabilities: ModelCapabilities {
                 coding: true,
@@ -406,7 +486,7 @@ pub fn get_catalog() -> Vec<CatalogModel> {
             params: "1.5B".to_string(),
             model_type: ModelType::Coding,
             size_tier: SizeTier::Small,
-            is_default: false,
+            is_default: true,
             tags: vec!["coding".into(), "completion".into(), "multilingual".into()],
             capabilities: ModelCapabilities {
                 coding: true,
@@ -566,15 +646,15 @@ mod tests {
     }
 
     #[test]
-    fn test_default_chat_is_qwen3_06b() {
+    fn test_default_chat_is_qwen35_4b() {
         let default = get_default_chat_model();
-        assert_eq!(default.ollama_name, "qwen3:0.6b");
+        assert_eq!(default.ollama_name, "qwen3.5:4b");
     }
 
     #[test]
-    fn test_default_coding_is_deepseek_coder() {
+    fn test_default_coding_is_qwen_coder() {
         let default = get_default_coding_model();
-        assert_eq!(default.ollama_name, "deepseek-coder:1.3b");
+        assert_eq!(default.ollama_name, "qwen2.5-coder:1.5b");
     }
 
     #[test]

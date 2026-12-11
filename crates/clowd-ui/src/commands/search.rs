@@ -5,6 +5,10 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::State;
 
+use std::collections::{HashMap, HashSet};
+
+use clowd_core::ChunkId;
+use clowd_search::{ChunkMetadata, HybridConfig, HybridRetriever};
 use clowd_storage::{Storage, VectorStorage};
 
 use crate::error::{CommandError, CommandResult};
@@ -31,7 +35,9 @@ pub struct RagContextItem {
     pub match_type: String,
 }
 
-/// Search documents using hybrid search
+/// Search documents with hybrid retrieval: BM25 (Tantivy) and embedding
+/// similarity, merged by weighted Reciprocal Rank Fusion using the weights,
+/// `rrf_k` and top-k from Settings -> Retrieval.
 #[tauri::command]
 pub async fn search_documents(
     state: State<'_, Arc<AppState>>,
@@ -41,68 +47,85 @@ pub async fn search_documents(
     if query.trim().is_empty() {
         return Ok(Vec::new());
     }
+    let limit = limit.clamp(1, 50);
+    let config = {
+        let r = &state.settings.read().await.retrieval;
+        HybridConfig {
+            keyword_weight: r.keyword_weight.max(0.0),
+            semantic_weight: r.semantic_weight.max(0.0),
+            candidates_per_source: (limit * 4).max(20),
+            top_k: limit,
+            rrf_k: (r.rrf_k as f32).max(1.0),
+        }
+    };
+    tracing::debug!("Searching for: {}", query);
 
-    tracing::info!("Searching for: {}", query);
+    let keyword_results = if config.keyword_weight > 0.0 {
+        state
+            .search_index
+            .search_chunks(&query, config.candidates_per_source)
+            .map_err(|e| CommandError::search(e.to_string()))?
+    } else {
+        Vec::new()
+    };
 
-    let mut results = Vec::new();
-
-    // Keyword search using Tantivy - use search_chunks for chunk-level results
-    let keyword_results = state.search_index.search_chunks(&query, limit)
-        .map_err(|e| CommandError::search(e.to_string()))?;
-
-    // Build results from keyword search
-    for chunk_result in keyword_results {
-        results.push(SearchResult {
-            document_id: chunk_result.document_id.to_string(),
-            document_title: chunk_result.title,
-            chunk_text: chunk_result.chunk_text,
-            score: chunk_result.chunk_position as f32, // Use position as score proxy
-            match_type: "keyword".to_string(),
-        });
-    }
-
-    // Try semantic search if embedding model is loaded
-    let embedding_loaded = *state.embedding_loaded.read().await;
-    if embedding_loaded {
+    let mut semantic_results = Vec::new();
+    if config.semantic_weight > 0.0 && *state.embedding_loaded.read().await {
         let embedding_engine = state.embedding_engine.read().await;
         if let Ok(query_embedding) = embedding_engine.embed(&query).await {
-            if let Ok(semantic_results) = state.vector_storage.search_similar(&query_embedding, limit) {
-                for sim_result in semantic_results {
-                    // Skip if chunk already in results
-                    let chunk_id_str = sim_result.chunk_id.to_string();
-                    if results.iter().any(|r| r.document_id == chunk_id_str) {
-                        continue;
-                    }
+            semantic_results = state
+                .vector_storage
+                .search_similar(&query_embedding, config.candidates_per_source)
+                .unwrap_or_default();
+        }
+    }
 
-                    // Find the chunk and its document
-                    if let Ok(docs) = state.storage.list_documents(&clowd_core::DocFilter::default()) {
-                        'doc_loop: for doc in docs {
-                            if let Ok(chunks) = state.storage.get_chunks(doc.id) {
-                                for chunk in chunks {
-                                    if chunk.id == sim_result.chunk_id {
-                                        results.push(SearchResult {
-                                            document_id: doc.id.to_string(),
-                                            document_title: doc.title.clone(),
-                                            chunk_text: chunk.text,
-                                            score: sim_result.score,
-                                            match_type: "semantic".to_string(),
-                                        });
-                                        break 'doc_loop;
-                                    }
-                                }
-                            }
-                        }
-                    }
+    // Metadata for chunks found only by the vector search.
+    let mut lookup: HashMap<ChunkId, ChunkMetadata> = HashMap::new();
+    let keyword_ids: HashSet<ChunkId> = keyword_results.iter().map(|r| r.chunk_id).collect();
+    if semantic_results.iter().any(|r| !keyword_ids.contains(&r.chunk_id)) {
+        let wanted: HashSet<ChunkId> = semantic_results.iter().map(|r| r.chunk_id).collect();
+        let docs = state
+            .storage
+            .list_documents(&clowd_core::DocFilter::default())
+            .unwrap_or_default();
+        for doc in docs {
+            for chunk in state.storage.get_chunks(doc.id).unwrap_or_default() {
+                if wanted.contains(&chunk.id) {
+                    lookup.insert(
+                        chunk.id,
+                        ChunkMetadata {
+                            document_id: doc.id,
+                            title: doc.title.clone(),
+                            chunk_text: chunk.text,
+                            chunk_position: chunk.position as u32,
+                        },
+                    );
                 }
             }
         }
     }
 
-    // Sort by score and limit
-    results.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
-    results.truncate(limit);
+    let merged = HybridRetriever::new(config).merge_results(keyword_results, semantic_results, |id| {
+        lookup.get(&id).cloned()
+    });
 
-    Ok(results)
+    Ok(merged
+        .into_iter()
+        .filter(|r| !r.chunk_text.is_empty())
+        .map(|r| SearchResult {
+            document_id: r.document_id.to_string(),
+            document_title: r.title,
+            chunk_text: r.chunk_text,
+            score: r.combined_score,
+            match_type: match (r.keyword_score.is_some(), r.semantic_score.is_some()) {
+                (true, true) => "hybrid",
+                (true, false) => "keyword",
+                _ => "semantic",
+            }
+            .to_string(),
+        })
+        .collect())
 }
 
 /// Retrieve context for RAG

@@ -8,7 +8,10 @@ pub mod model;
 pub use catalog::{DownloadProgress, InstalledModel, ModelCatalog, ModelInfo};
 pub use chat::{ChatEngine, ChatMessage, ChatRequest, ChatResponse, FinishReason, Role, StreamToken};
 pub use embedding::{EmbeddingEngine, DEFAULT_POTION_MODEL};
-pub use model::{ChatToken, InferenceEngine, LoadedModel};
+pub use model::{
+    ChatToken, ChatTurn, GenerationOutput, GenerationStats, InferenceEngine, KvCachePrecision,
+    LoadedModel, RuntimeOptions, SamplingOptions, StopReason,
+};
 
 // Re-export mullama for access to types
 pub use mullama;

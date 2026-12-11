@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize)]
 pub struct ApiError {
     pub error: ApiErrorDetail,
+    #[serde(skip)]
+    pub status: StatusCode,
 }
 
 #[derive(Debug, Serialize)]
@@ -30,10 +32,23 @@ impl ApiError {
                 error_type: error_type.into(),
                 code: None,
             },
+            status: StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
+    pub fn with_status(mut self, status: StatusCode) -> Self {
+        self.status = status;
+        self
+    }
+    /// 503: the server is up but no chat model is loaded in Clowd.
     pub fn model_not_loaded() -> Self {
-        Self::new("No model loaded. Please load a model first.", "model_error")
+        Self::new(
+            "No model loaded. Load a model in Clowd (Models tab) first.",
+            "model_error",
+        )
+        .with_status(StatusCode::SERVICE_UNAVAILABLE)
+    }
+    pub fn invalid_request(message: impl Into<String>) -> Self {
+        Self::new(message, "invalid_request_error").with_status(StatusCode::BAD_REQUEST)
     }
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(message, "internal_error")
@@ -42,7 +57,79 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(self)).into_response()
+        let status = self.status;
+        (status, Json(self)).into_response()
+    }
+}
+
+// ----- Shared request pieces -----
+
+/// Message content: a plain string, or an array of content parts as sent by
+/// the OpenAI and Anthropic SDKs. Text parts are concatenated; other part
+/// types (images, tool results without text) are ignored.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum MessageContent {
+    Text(String),
+    Parts(Vec<ContentPart>),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ContentPart {
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Anthropic `tool_result` blocks nest their text here.
+    #[serde(default)]
+    pub content: Option<Box<MessageContent>>,
+}
+
+impl MessageContent {
+    pub fn to_text(&self) -> String {
+        match self {
+            MessageContent::Text(s) => s.clone(),
+            MessageContent::Parts(parts) => parts
+                .iter()
+                .filter_map(|p| {
+                    p.text
+                        .clone()
+                        .or_else(|| p.content.as_ref().map(|c| c.to_text()))
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }
+    }
+}
+
+/// A request message with flexible content.
+#[derive(Debug, Clone, Deserialize)]
+pub struct InputMessage {
+    pub role: String,
+    #[serde(default)]
+    pub content: Option<MessageContent>,
+}
+
+impl InputMessage {
+    pub fn text(&self) -> String {
+        self.content.as_ref().map(|c| c.to_text()).unwrap_or_default()
+    }
+}
+
+/// `stop` may be a single string or a list.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum StopSpec {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl StopSpec {
+    pub fn into_vec(self) -> Vec<String> {
+        match self {
+            StopSpec::One(s) => vec![s],
+            StopSpec::Many(v) => v,
+        }
     }
 }
 
@@ -51,22 +138,21 @@ impl IntoResponse for ApiError {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChatCompletionRequest {
     pub model: Option<String>,
-    pub messages: Vec<ChatMessage>,
-    #[serde(default = "default_max_tokens")]
-    pub max_tokens: u32,
-    #[serde(default = "default_temperature")]
-    pub temperature: f32,
+    pub messages: Vec<InputMessage>,
+    pub max_tokens: Option<u32>,
+    /// Newer OpenAI name for `max_tokens`.
+    pub max_completion_tokens: Option<u32>,
+    pub temperature: Option<f32>,
     pub top_p: Option<f32>,
+    pub top_k: Option<i32>,
+    pub min_p: Option<f32>,
+    pub presence_penalty: Option<f32>,
+    pub frequency_penalty: Option<f32>,
+    pub repeat_penalty: Option<f32>,
+    pub seed: Option<u32>,
     #[serde(default)]
     pub stream: bool,
-    pub stop: Option<Vec<String>>,
-}
-
-pub fn default_max_tokens() -> u32 {
-    2048
-}
-pub fn default_temperature() -> f32 {
-    0.7
+    pub stop: Option<StopSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,11 +226,12 @@ pub struct ModelInfo {
 #[derive(Debug, Deserialize)]
 pub struct CompletionRequest {
     pub model: Option<String>,
-    pub prompt: String,
-    #[serde(default = "default_max_tokens")]
-    pub max_tokens: u32,
-    #[serde(default = "default_temperature")]
-    pub temperature: f32,
+    pub prompt: StopSpec,
+    pub max_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+    pub top_p: Option<f32>,
+    pub seed: Option<u32>,
+    pub stop: Option<StopSpec>,
     #[serde(default)]
     pub stream: bool,
 }
@@ -202,21 +289,24 @@ pub struct EmbeddingUsage {
 
 // ----- Anthropic -----
 
+/// Anthropic requires `max_tokens`; this is only a fallback for lenient clients.
+pub fn default_max_tokens() -> u32 {
+    2048
+}
+
 #[derive(Debug, Deserialize)]
 pub struct AnthropicMessagesRequest {
     pub model: Option<String>,
-    pub messages: Vec<AnthropicMessage>,
+    pub messages: Vec<InputMessage>,
     #[serde(default = "default_max_tokens")]
     pub max_tokens: u32,
-    pub system: Option<String>,
+    pub system: Option<MessageContent>,
+    pub temperature: Option<f32>,
+    pub top_p: Option<f32>,
+    pub top_k: Option<i32>,
+    pub stop_sequences: Option<Vec<String>>,
     #[serde(default)]
     pub stream: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AnthropicMessage {
-    pub role: String,
-    pub content: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -261,9 +351,30 @@ pub struct OllamaModelInfo {
 #[derive(Debug, Deserialize)]
 pub struct OllamaChatRequest {
     pub model: Option<String>,
-    pub messages: Vec<OllamaMessage>,
-    #[serde(default)]
+    pub messages: Vec<InputMessage>,
+    /// Ollama streams unless told otherwise.
+    #[serde(default = "default_true")]
     pub stream: bool,
+    pub options: Option<OllamaOptions>,
+}
+
+pub fn default_true() -> bool {
+    true
+}
+
+/// The subset of Ollama's `options` that maps onto llama.cpp sampling.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct OllamaOptions {
+    pub temperature: Option<f32>,
+    pub top_p: Option<f32>,
+    pub top_k: Option<i32>,
+    pub min_p: Option<f32>,
+    pub num_predict: Option<i32>,
+    pub repeat_penalty: Option<f32>,
+    pub presence_penalty: Option<f32>,
+    pub frequency_penalty: Option<f32>,
+    pub seed: Option<i64>,
+    pub stop: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -278,14 +389,25 @@ pub struct OllamaChatResponse {
     pub created_at: String,
     pub message: OllamaMessage,
     pub done: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_eval_count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eval_count: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct OllamaGenerateRequest {
     pub model: Option<String>,
     pub prompt: String,
+    pub system: Option<String>,
+    /// `raw: true` skips the chat template.
     #[serde(default)]
+    pub raw: bool,
+    #[serde(default = "default_true")]
     pub stream: bool,
+    pub options: Option<OllamaOptions>,
 }
 
 #[derive(Debug, Serialize)]
@@ -294,4 +416,10 @@ pub struct OllamaGenerateResponse {
     pub created_at: String,
     pub response: String,
     pub done: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_eval_count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eval_count: Option<u32>,
 }

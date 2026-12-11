@@ -31,7 +31,7 @@ There is no telemetry. No usage pings, no crash reports leaving the device, no `
 
 ## Offline mode
 
-**Settings → Privacy → Offline mode** (on by default) **blocks all outbound HTTP**, including model pulls and web tools. Enable for a hard guarantee.
+Clowd only touches the network when you ask it to (pulling a model, the one-time embedder download, web search if you enable it). **Settings → Privacy → Offline mode** (off by default) blocks even those: model pulls and the Whisper download are refused, the embedder is loaded from the local cache only, and the web-search tool is not registered. Enable it for a hard guarantee.
 
 ## Logs
 

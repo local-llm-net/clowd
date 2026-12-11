@@ -4,10 +4,12 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use clowd_api::{GenerationStream, InferenceProvider, ProviderError, ProviderResult};
+use clowd_api::{
+    FinishReason, GenerationParams, GenerationStream, InferenceProvider, Message, ProviderError,
+    ProviderResult, StreamItem, Usage,
+};
+use clowd_inference::{ChatToken, ChatTurn, SamplingOptions, StopReason};
 use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
-use tokio_stream::StreamExt;
 
 use crate::state::AppState;
 
@@ -20,6 +22,68 @@ impl AppStateProvider {
     pub fn new(state: Arc<AppState>) -> Self {
         Self { state }
     }
+
+    /// The user's sampling settings, overridden by whatever the request set.
+    async fn sampling(&self, p: &GenerationParams) -> SamplingOptions {
+        let mut o = self.state.settings.read().await.sampling_options();
+        if let Some(v) = p.max_tokens {
+            o.max_tokens = v.max(1) as usize;
+        }
+        if let Some(v) = p.temperature {
+            o.temperature = v.max(0.0);
+        }
+        if let Some(v) = p.top_p {
+            o.top_p = v.clamp(0.0, 1.0);
+        }
+        if let Some(v) = p.top_k {
+            o.top_k = v.max(0);
+        }
+        if let Some(v) = p.min_p {
+            o.min_p = v.clamp(0.0, 1.0);
+        }
+        if let Some(v) = p.repeat_penalty {
+            o.repeat_penalty = v;
+        }
+        if let Some(v) = p.presence_penalty {
+            o.presence_penalty = v;
+        }
+        if let Some(v) = p.frequency_penalty {
+            o.frequency_penalty = v;
+        }
+        o.seed = p.seed;
+        o.stop = p.stop.clone();
+        o
+    }
+}
+
+/// Engine tokens -> API stream items.
+fn adapt(mut inner: mpsc::Receiver<ChatToken>) -> GenerationStream {
+    let (tx, rx) = mpsc::channel::<StreamItem>(64);
+    tokio::spawn(async move {
+        while let Some(tok) = inner.recv().await {
+            let item = if tok.is_done {
+                match tok.stats {
+                    Some(stats) => StreamItem::Done(Usage {
+                        prompt_tokens: stats.prompt_tokens as u32,
+                        completion_tokens: stats.completion_tokens as u32,
+                        finish_reason: if stats.stop_reason == StopReason::Length {
+                            FinishReason::Length
+                        } else {
+                            FinishReason::Stop
+                        },
+                    }),
+                    None => StreamItem::Error(tok.text),
+                }
+            } else {
+                StreamItem::Token(tok.text)
+            };
+            let last = !matches!(item, StreamItem::Token(_));
+            if tx.send(item).await.is_err() || last {
+                break;
+            }
+        }
+    });
+    rx
 }
 
 #[async_trait]
@@ -63,40 +127,35 @@ impl InferenceProvider for AppStateProvider {
         out
     }
 
-    async fn generate(&self, prompt: &str, max_tokens: usize) -> ProviderResult<String> {
-        let engine = self.state.engine.read().await;
-        engine
-            .generate(prompt, max_tokens)
-            .await
-            .map_err(|e| ProviderError::inference(e.to_string()))
-    }
-
-    async fn generate_streaming(
+    async fn chat(
         &self,
-        prompt: &str,
-        max_tokens: usize,
+        messages: Vec<Message>,
+        params: GenerationParams,
     ) -> ProviderResult<GenerationStream> {
+        if messages.is_empty() {
+            return Err(ProviderError::InvalidRequest("messages must not be empty".into()));
+        }
+        let options = self.sampling(&params).await;
+        let turns = messages
+            .into_iter()
+            .map(|m| ChatTurn::new(m.role, m.content))
+            .collect();
         let engine = self.state.engine.read().await;
-        let inner = engine
-            .generate_chat_streaming(prompt, max_tokens)
+        let rx = engine
+            .chat_stream(turns, options)
             .await
             .map_err(|e| ProviderError::inference(e.to_string()))?;
+        Ok(adapt(rx))
+    }
 
-        // Adapt mullama's ChatToken receiver into a plain String stream by
-        // ignoring the is_done sentinel and stopping at end-of-channel.
-        let (tx, rx) = mpsc::channel::<String>(32);
-        tokio::spawn(async move {
-            let mut stream = ReceiverStream::new(inner);
-            while let Some(tok) = stream.next().await {
-                if tok.is_done {
-                    break;
-                }
-                if tx.send(tok.text).await.is_err() {
-                    break;
-                }
-            }
-        });
-        Ok(rx)
+    async fn complete(&self, prompt: String, params: GenerationParams) -> ProviderResult<GenerationStream> {
+        let options = self.sampling(&params).await;
+        let engine = self.state.engine.read().await;
+        let rx = engine
+            .complete_stream(&prompt, options)
+            .await
+            .map_err(|e| ProviderError::inference(e.to_string()))?;
+        Ok(adapt(rx))
     }
 
     async fn embed(&self, text: &str) -> ProviderResult<Vec<f32>> {

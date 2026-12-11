@@ -75,7 +75,98 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
         }
     }
 
+    // Models pulled from the Ollama registry live in mullama's shared cache
+    // (blobs without a .gguf extension), not in the models directory.
+    if let Ok(client) = mullama::daemon::OllamaClient::new() {
+        for cached in client.list_cached() {
+            if !cached.gguf_path.exists() {
+                continue;
+            }
+            let id = cached.gguf_path.to_string_lossy().to_string();
+            if models.iter().any(|m| m.id == id) {
+                continue;
+            }
+            let name = ollama_display_name(&cached.name, &cached.tag);
+            let size = std::fs::metadata(&cached.gguf_path).map(|m| m.len()).unwrap_or(0);
+            let is_loaded = loaded_name.as_deref() == Some(name.as_str());
+            models.push(ModelInfo {
+                id,
+                name,
+                size: format_file_size(size),
+                status: if is_loaded { ModelStatus::Loaded } else { ModelStatus::Ready },
+                compatibility: "Compatible".to_string(),
+                download_progress: None,
+            });
+        }
+    }
+
     Ok(models)
+}
+
+/// "qwen3.5" + "4b" -> "qwen3.5:4b" (names may already carry the tag).
+fn ollama_display_name(name: &str, tag: &str) -> String {
+    if name.contains(':') || tag.is_empty() {
+        name.to_string()
+    } else {
+        format!("{}:{}", name, tag)
+    }
+}
+
+/// Human-readable name for a model file: the Ollama name for pulled blobs,
+/// otherwise the file stem.
+fn model_display_name(path: &std::path::Path) -> String {
+    if let Ok(client) = mullama::daemon::OllamaClient::new() {
+        if let Some(m) = client.list_cached().into_iter().find(|m| m.gguf_path == path) {
+            return ollama_display_name(&m.name, &m.tag);
+        }
+    }
+    path.file_stem()
+        .and_then(|n| n.to_str())
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+/// Load a chat model file and make it the active model. With `remember`,
+/// it is saved as the model to reload at the next start.
+pub async fn load_model_path(
+    state: &Arc<AppState>,
+    model_path: &str,
+    remember: bool,
+) -> CommandResult<String> {
+    tracing::info!("Loading model: {}", model_path);
+
+    let path = std::path::PathBuf::from(model_path);
+    if !path.exists() {
+        return Err(CommandError::not_found("Model file not found"));
+    }
+    let model_name = model_display_name(&path);
+
+    // Apply the current runtime settings before loading (mmap / GPU).
+    let runtime = state.settings.read().await.runtime_options();
+    {
+        let engine = state.engine.write().await;
+        engine.set_runtime_options(runtime);
+        engine
+            .load_model(&path)
+            .await
+            .map_err(|e| CommandError::inference(e.to_string()))?;
+    }
+
+    *state.model_loaded.write().await = true;
+    *state.loaded_model_name.write().await = Some(model_name.clone());
+
+    if remember {
+        let settings = {
+            let mut s = state.settings.write().await;
+            s.models.last_chat_model = model_path.to_string();
+            s.clone()
+        };
+        if let Err(e) = settings.save(&state.data_dir) {
+            tracing::warn!("Could not remember last model: {}", e);
+        }
+    }
+    tracing::info!("Model loaded successfully: {}", model_name);
+    Ok(model_name)
 }
 
 /// Load a model
@@ -84,30 +175,7 @@ pub async fn load_model(
     state: State<'_, Arc<AppState>>,
     model_path: String,
 ) -> CommandResult<()> {
-    tracing::info!("Loading model: {}", model_path);
-
-    let path = std::path::PathBuf::from(&model_path);
-    if !path.exists() {
-        return Err(CommandError::not_found("Model file not found"));
-    }
-
-    let model_name = path.file_stem()
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown")
-        .to_string();
-
-    // Load the model
-    let engine = state.engine.write().await;
-    engine.load_model(&path)
-        .await
-        .map_err(|e| CommandError::inference(e.to_string()))?;
-
-    // Update state
-    *state.model_loaded.write().await = true;
-    *state.loaded_model_name.write().await = Some(model_name);
-
-    tracing::info!("Model loaded successfully");
-    Ok(())
+    load_model_path(state.inner(), &model_path, true).await.map(|_| ())
 }
 
 /// Unload the current model
@@ -115,11 +183,18 @@ pub async fn load_model(
 pub async fn unload_model(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
     tracing::info!("Unloading model");
 
-    // Note: mullama/InferenceEngine may not have an explicit unload method
-    // For now we just clear our state - the model will be dropped when a new one loads
+    // Free the weights and the KV cache now rather than on the next load.
+    state.engine.read().await.unload().await;
     *state.model_loaded.write().await = false;
     *state.loaded_model_name.write().await = None;
 
+    // An explicit unload means "don't bring it back at the next start".
+    let settings = {
+        let mut s = state.settings.write().await;
+        s.models.last_chat_model.clear();
+        s.clone()
+    };
+    let _ = settings.save(&state.data_dir);
     Ok(())
 }
 
@@ -141,6 +216,11 @@ pub async fn download_model(
     use tokio::sync::mpsc;
 
     tracing::info!("Downloading model: {} ({})", model_id, quantization);
+    if state.settings.read().await.privacy.offline_mode {
+        return Err(CommandError::invalid_input(
+            "Offline mode is on (Settings -> Privacy); model downloads are blocked",
+        ));
+    }
 
     // Create progress channel
     let (tx, mut rx) = mpsc::channel::<DownloadProgress>(32);
@@ -305,6 +385,10 @@ pub async fn get_models_by_type_cmd(
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagerStatsInfo {
+    /// RAM budget, used and available in bytes (what the UI reads).
+    pub budget: u64,
+    pub used: u64,
+    pub available: u64,
     pub ram_budget_mb: u64,
     pub ram_used_mb: u64,
     pub ram_available_mb: u64,
@@ -321,17 +405,29 @@ pub async fn get_model_manager_stats(state: State<'_, Arc<AppState>>) -> Command
     let manager = state.model_manager.read().await;
     let stats = manager.get_stats();
 
+    // The loaded chat model's weights dominate memory use; the KV cache is
+    // small next to them with the 8-bit cache.
+    let mut used = stats.ram_used;
+    if let Some(path) = state.engine.read().await.loaded_model_path().await {
+        used = used.max(std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
+    }
+    let budget = stats.ram_budget;
+    let chat_loaded = stats.chat_loaded || *state.model_loaded.read().await;
+
     Ok(ManagerStatsInfo {
-        ram_budget_mb: stats.ram_budget / (1024 * 1024),
-        ram_used_mb: stats.ram_used / (1024 * 1024),
-        ram_available_mb: stats.ram_available / (1024 * 1024),
-        ram_budget_percent: if stats.ram_budget > 0 {
-            (stats.ram_used as f32 / stats.ram_budget as f32) * 100.0
+        budget,
+        used,
+        available: budget.saturating_sub(used),
+        ram_budget_mb: budget / (1024 * 1024),
+        ram_used_mb: used / (1024 * 1024),
+        ram_available_mb: budget.saturating_sub(used) / (1024 * 1024),
+        ram_budget_percent: if budget > 0 {
+            (used as f32 / budget as f32) * 100.0
         } else {
             0.0
         },
-        loaded_count: stats.loaded_count,
-        chat_loaded: stats.chat_loaded,
+        loaded_count: stats.loaded_count.max(chat_loaded as usize),
+        chat_loaded,
         embedding_loaded: stats.embedding_loaded,
         vision_loaded: stats.vision_loaded,
     })
@@ -411,6 +507,11 @@ pub async fn pull_ollama_model(
     use mullama::daemon::OllamaClient;
 
     tracing::info!("Pulling Ollama model: {}", ollama_name);
+    if _state.settings.read().await.privacy.offline_mode {
+        return Err(CommandError::invalid_input(
+            "Offline mode is on (Settings -> Privacy); model downloads are blocked",
+        ));
+    }
 
     // Emit starting event
     let _ = window.emit(

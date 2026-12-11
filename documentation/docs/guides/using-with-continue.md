@@ -17,7 +17,7 @@ Add Clowd under `models`:
       "title": "Clowd Local",
       "provider": "openai",
       "model": "clowd",
-      "apiBase": "http://localhost:11434/v1",
+      "apiBase": "http://localhost:11435/v1",
       "apiKey": "not-needed",
       "completionOptions": {
         "temperature": 0.7,
@@ -40,7 +40,7 @@ Continue's tab autocomplete uses a different model entry. Add to your `config.js
     "title": "Clowd Local (FIM)",
     "provider": "openai",
     "model": "clowd",
-    "apiBase": "http://localhost:11434/v1",
+    "apiBase": "http://localhost:11435/v1",
     "apiKey": "not-needed"
   }
 }
@@ -55,7 +55,7 @@ Best results: load a code-specialized model like `qwen2.5-coder-1.5b` or `deepse
   "embeddingsProvider": {
     "provider": "openai",
     "model": "clowd-embed",
-    "apiBase": "http://localhost:11434/v1",
+    "apiBase": "http://localhost:11435/v1",
     "apiKey": "not-needed"
   }
 }

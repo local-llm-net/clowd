@@ -20,8 +20,10 @@ pub struct ChunkingConfig {
 impl Default for ChunkingConfig {
     fn default() -> Self {
         Self {
-            chunk_size: 512,
-            chunk_overlap: 50,
+            // ~250 tokens: big enough to carry context, small enough that
+            // five retrieved chunks fit an 8K window next to the chat.
+            chunk_size: 1000,
+            chunk_overlap: 150,
             separators: vec![
                 "\n\n".to_string(), // Paragraph breaks
                 "\n".to_string(),   // Line breaks

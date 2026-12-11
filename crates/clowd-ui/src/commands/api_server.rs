@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::api::{ApiServer, ApiServerConfig, AppStateProvider};
+use crate::api::{ApiServer, ApiServerConfig};
 use crate::error::CommandResult;
 use crate::state::AppState;
 
@@ -75,32 +75,38 @@ pub async fn get_api_server_status(state: State<'_, Arc<AppState>>) -> CommandRe
     })
 }
 
-/// Start the API server
+/// Persist an API settings change and apply it to the running server.
+async fn update_api_settings(
+    state: &Arc<AppState>,
+    edit: impl FnOnce(&mut crate::commands::settings::ApiSettings),
+) -> CommandResult<()> {
+    let settings = {
+        let mut guard = state.settings.write().await;
+        edit(&mut guard.api);
+        guard.clone()
+    };
+    settings
+        .save(&state.data_dir)
+        .map_err(|e| crate::error::CommandError::internal(format!("Failed to write settings: {}", e)))?;
+    crate::commands::settings::apply_settings(state, &settings).await
+}
+
+/// Start the API server (and remember that it should run on next launch).
 #[tauri::command]
 pub async fn start_api_server(state: State<'_, Arc<AppState>>) -> CommandResult<ApiServerStatus> {
-    let provider: Arc<dyn clowd_api::InferenceProvider> =
-        Arc::new(AppStateProvider::new(Arc::clone(state.inner())));
-
-    {
-        let mut server: tokio::sync::RwLockWriteGuard<'_, ApiServer> = state.api_server.write().await;
-        server
-            .start(provider)
-            .await
-            .map_err(|e| crate::error::CommandError::internal(e.to_string()))?;
+    let result = update_api_settings(state.inner(), |api| api.api_enabled = true).await;
+    if let Err(e) = result {
+        // Could not bind: don't leave "enabled" persisted for a server that isn't running.
+        let _ = update_api_settings(state.inner(), |api| api.api_enabled = false).await;
+        return Err(e);
     }
-
     get_api_server_status(state).await
 }
 
-/// Stop the API server
+/// Stop the API server.
 #[tauri::command]
 pub async fn stop_api_server(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
-    let mut server: tokio::sync::RwLockWriteGuard<'_, ApiServer> = state.api_server.write().await;
-    server
-        .stop()
-        .await
-        .map_err(|e| crate::error::CommandError::internal(e.to_string()))?;
-    Ok(())
+    update_api_settings(state.inner(), |api| api.api_enabled = false).await
 }
 
 /// Get API server configuration
@@ -110,35 +116,19 @@ pub async fn get_api_server_config(state: State<'_, Arc<AppState>>) -> CommandRe
     Ok(server.config().clone())
 }
 
-/// Update API server configuration
+/// Update API server configuration (persisted; restarts a running server).
 #[tauri::command]
 pub async fn update_api_server_config(
     state: State<'_, Arc<AppState>>,
     config: ApiServerConfig,
 ) -> CommandResult<()> {
-    let mut server: tokio::sync::RwLockWriteGuard<'_, ApiServer> = state.api_server.write().await;
-
-    // If server is running, we need to restart it with new config
-    let was_running = server.is_running();
-    if was_running {
-        server
-            .stop()
-            .await
-            .map_err(|e| crate::error::CommandError::internal(e.to_string()))?;
-    }
-
-    server.set_config(config);
-
-    if was_running {
-        let provider: Arc<dyn clowd_api::InferenceProvider> =
-            Arc::new(AppStateProvider::new(Arc::clone(state.inner())));
-        server
-            .start(provider)
-            .await
-            .map_err(|e| crate::error::CommandError::internal(e.to_string()))?;
-    }
-
-    Ok(())
+    update_api_settings(state.inner(), |api| {
+        api.api_port = config.port as u32;
+        api.api_host = config.host.clone();
+        api.auth_token = config.api_key.clone().unwrap_or_default();
+        api.cors_origins = config.cors_origins.clone();
+    })
+    .await
 }
 
 /// Get connection instructions for external tools

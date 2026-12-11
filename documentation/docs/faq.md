@@ -22,7 +22,7 @@ Ollama is a model-runner daemon with a CLI. Clowd is a desktop app:
 - Same OpenAI-compatible API endpoint, plus Anthropic and Ollama API shapes.
 - Tool calling and MCP support are first-class.
 
-Ollama users can switch their editor config from `http://localhost:11434/v1` (Ollama) to the same path on Clowd.
+Ollama users can switch their editor config from `http://localhost:11434/v1` (Ollama) to `http://localhost:11435/v1` (Clowd); both can run at the same time.
 
 ## How is Clowd different from LM Studio?
 
@@ -38,7 +38,7 @@ Any GGUF that `llama.cpp` supports — Llama, Qwen, Phi, Mistral, Mixtral, DeepS
 
 ## Can I use Clowd offline?
 
-That's the default. The app boots without network, and there's an **offline mode** switch in Settings → Privacy that disables outbound calls entirely (no model downloads, no tool web access).
+Yes. Once a model is downloaded nothing needs the network, and the **offline mode** switch in Settings → Privacy blocks outbound calls entirely (no model downloads, no web tools).
 
 ## Does it support vision models?
 

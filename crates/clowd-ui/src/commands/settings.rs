@@ -15,18 +15,42 @@ use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 
 /// Inference settings
+///
+/// Fields added after 0.2.0 carry `serde(default)` so older settings files
+/// keep loading.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InferenceSettings {
     pub prefer_gpu: bool,
     pub use_mmap: bool,
+    /// CPU threads; 0 = auto (physical performance cores).
     pub n_threads: u32,
     pub default_context_size: u32,
     pub max_tokens: u32,
+    /// Logical batch size for prompt processing.
     pub batch_size: u32,
     pub temperature: f32,
     pub top_p: f32,
     pub top_k: u32,
+    #[serde(default = "default_min_p")]
+    pub min_p: f32,
+    #[serde(default = "default_repeat_penalty")]
+    pub repeat_penalty: f32,
+    #[serde(default = "default_true")]
+    pub flash_attention: bool,
+    /// "q8_0" or "f16".
+    #[serde(default = "default_kv_cache_type")]
+    pub kv_cache_type: String,
+}
+
+fn default_min_p() -> f32 {
+    0.05
+}
+fn default_repeat_penalty() -> f32 {
+    1.0
+}
+fn default_kv_cache_type() -> String {
+    "q8_0".to_string()
 }
 
 /// Models settings
@@ -36,6 +60,11 @@ pub struct ModelsSettings {
     pub embedding_model_id: String,
     pub custom_embedding_path: String,
     pub auto_download_embedding: bool,
+    /// Path of the chat model loaded last (reloaded at startup).
+    #[serde(default)]
+    pub last_chat_model: String,
+    #[serde(default = "default_true")]
+    pub auto_load_last_model: bool,
 }
 
 /// Storage settings
@@ -138,7 +167,10 @@ fn default_tool_turns() -> u32 {
 pub struct PrivacySettings {
     #[serde(default)]
     pub telemetry_enabled: bool,
-    #[serde(default = "default_true")]
+    /// Block every network request Clowd itself makes (model pulls, the
+    /// embedder's first download, web search). Off by default: nothing is
+    /// sent without a user action, and first-run model downloads must work.
+    #[serde(default)]
     pub offline_mode: bool,
 }
 
@@ -146,6 +178,9 @@ pub struct PrivacySettings {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsData {
+    /// Schema version of the saved file (absent = 0.2.0 or older).
+    #[serde(default)]
+    pub version: u32,
     pub inference: InferenceSettings,
     pub models: ModelsSettings,
     pub storage: StorageSettings,
@@ -173,28 +208,38 @@ fn default_tools() -> ToolsSettings {
 fn default_privacy() -> PrivacySettings {
     PrivacySettings {
         telemetry_enabled: false,
-        offline_mode: true,
+        offline_mode: false,
     }
 }
+
+/// Current settings schema version.
+pub const SETTINGS_VERSION: u32 = 2;
 
 impl Default for SettingsData {
     fn default() -> Self {
         Self {
+            version: SETTINGS_VERSION,
             inference: InferenceSettings {
                 prefer_gpu: true,
                 use_mmap: true,
-                n_threads: 4,
-                default_context_size: 4096,
+                n_threads: 0,
+                default_context_size: 8192,
                 max_tokens: 2048,
-                batch_size: 512,
+                batch_size: 2048,
                 temperature: 0.7,
-                top_p: 0.9,
+                top_p: 0.95,
                 top_k: 40,
+                min_p: default_min_p(),
+                repeat_penalty: default_repeat_penalty(),
+                flash_attention: true,
+                kv_cache_type: default_kv_cache_type(),
             },
             models: ModelsSettings {
                 embedding_model_id: "potion-base-8M".to_string(),
                 custom_embedding_path: String::new(),
                 auto_download_embedding: true,
+                last_chat_model: String::new(),
+                auto_load_last_model: true,
             },
             storage: StorageSettings {
                 sqlite_filename: "clowd.db".to_string(),
@@ -203,8 +248,8 @@ impl Default for SettingsData {
                 models_directory: "~/.clowd/models".to_string(),
             },
             chunking: ChunkingSettings {
-                chunk_size: 512,
-                chunk_overlap: 50,
+                chunk_size: 1000,
+                chunk_overlap: 150,
                 min_chunk_size: 100,
             },
             retrieval: RetrievalSettings {
@@ -215,13 +260,13 @@ impl Default for SettingsData {
             },
             api: ApiSettings {
                 api_enabled: false,
-                api_port: 3000,
+                api_port: clowd_api::DEFAULT_PORT as u32,
                 api_host: "127.0.0.1".to_string(),
                 auth_token: String::new(),
                 cors_origins: default_cors_origins(),
             },
             appearance: AppearanceSettings {
-                theme: "dark".to_string(),
+                theme: "system".to_string(),
                 font_size: 14,
             },
             tools: default_tools(),
@@ -231,6 +276,95 @@ impl Default for SettingsData {
 }
 
 impl SettingsData {
+    /// Upgrade a settings file written by an older Clowd.
+    ///
+    /// Up to 0.2.0 the inference, chunking, retrieval and offline-mode values
+    /// were saved but never used (generation had hard-coded parameters), so a
+    /// value still equal to the old default was never a deliberate choice:
+    /// move it to the new default. Values the user changed are kept, and so
+    /// are settings that did take effect (API port/host/token, theme).
+    pub fn migrate(&mut self) {
+        if self.version >= SETTINGS_VERSION {
+            return;
+        }
+        let new = Self::default();
+        let inf = &mut self.inference;
+        if inf.n_threads == 4 {
+            inf.n_threads = new.inference.n_threads;
+        }
+        if inf.default_context_size == 4096 {
+            inf.default_context_size = new.inference.default_context_size;
+        }
+        if inf.batch_size == 512 {
+            inf.batch_size = new.inference.batch_size;
+        }
+        if (inf.top_p - 0.9).abs() < f32::EPSILON {
+            inf.top_p = new.inference.top_p;
+        }
+        let ch = &mut self.chunking;
+        if ch.chunk_size == 512 && ch.chunk_overlap == 50 {
+            ch.chunk_size = new.chunking.chunk_size;
+            ch.chunk_overlap = new.chunking.chunk_overlap;
+        }
+        if self.privacy.offline_mode {
+            self.privacy.offline_mode = false;
+        }
+        tracing::info!("Migrated settings from v{} to v{}", self.version, SETTINGS_VERSION);
+        self.version = SETTINGS_VERSION;
+    }
+
+    /// Engine runtime options derived from these settings.
+    pub fn runtime_options(&self) -> clowd_inference::RuntimeOptions {
+        let mut r = clowd_inference::RuntimeOptions::default();
+        let inf = &self.inference;
+        if inf.n_threads > 0 {
+            r.n_threads = inf.n_threads as i32;
+            r.n_threads_batch = inf.n_threads as i32;
+        }
+        r.n_ctx = inf.default_context_size.clamp(512, 262_144);
+        r.n_batch = inf.batch_size.clamp(64, 8192);
+        r.n_ubatch = r.n_ubatch.min(r.n_batch);
+        r.flash_attention = inf.flash_attention;
+        r.kv_cache = if inf.kv_cache_type.eq_ignore_ascii_case("f16") {
+            clowd_inference::KvCachePrecision::F16
+        } else {
+            clowd_inference::KvCachePrecision::Q8_0
+        };
+        r.use_mmap = inf.use_mmap;
+        r.gpu_offload = inf.prefer_gpu;
+        r
+    }
+
+    /// Default sampling options derived from these settings (API requests
+    /// may override individual values).
+    pub fn sampling_options(&self) -> clowd_inference::SamplingOptions {
+        let inf = &self.inference;
+        clowd_inference::SamplingOptions {
+            max_tokens: inf.max_tokens.max(1) as usize,
+            temperature: inf.temperature.max(0.0),
+            top_p: inf.top_p.clamp(0.0, 1.0),
+            top_k: inf.top_k as i32,
+            min_p: inf.min_p.clamp(0.0, 1.0),
+            repeat_penalty: if inf.repeat_penalty > 0.0 { inf.repeat_penalty } else { 1.0 },
+            ..Default::default()
+        }
+    }
+
+    /// API server configuration derived from these settings.
+    pub fn api_config(&self) -> clowd_api::ApiServerConfig {
+        clowd_api::ApiServerConfig {
+            enabled: self.api.api_enabled,
+            port: u16::try_from(self.api.api_port).unwrap_or(clowd_api::DEFAULT_PORT),
+            host: self.api.api_host.clone(),
+            api_key: if self.api.auth_token.trim().is_empty() {
+                None
+            } else {
+                Some(self.api.auth_token.trim().to_string())
+            },
+            cors_origins: self.api.cors_origins.clone(),
+        }
+    }
+
     /// Path of the settings file inside the data directory.
     pub fn path_in(data_dir: &Path) -> PathBuf {
         data_dir.join("settings.json")
@@ -248,6 +382,7 @@ impl SettingsData {
         match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Self>(&text) {
                 Ok(mut s) => {
+                    s.migrate();
                     s.storage.data_directory = data_dir.to_string_lossy().into_owned();
                     s.storage.models_directory =
                         data_dir.join("models").to_string_lossy().into_owned();
@@ -302,11 +437,44 @@ pub async fn save_settings(
     state: State<'_, Arc<AppState>>,
     settings: SettingsData,
 ) -> CommandResult<()> {
+    let mut settings = settings;
+    settings.version = SETTINGS_VERSION;
     settings
         .save(&state.data_dir)
         .map_err(|e| CommandError::internal(format!("Failed to write settings: {}", e)))?;
-    *state.settings.write().await = settings;
+    *state.settings.write().await = settings.clone();
     tracing::info!("Settings saved to {}", SettingsData::path_in(&state.data_dir).display());
+    apply_settings(state.inner(), &settings).await
+}
+
+/// Push settings into the running services: engine runtime options (the
+/// context is rebuilt on the next generation) and the API server (started,
+/// stopped or restarted to match `api.apiEnabled` and its address/token).
+pub async fn apply_settings(state: &Arc<AppState>, settings: &SettingsData) -> CommandResult<()> {
+    state.engine.read().await.set_runtime_options(settings.runtime_options());
+
+    let wanted = settings.api_config();
+    let mut server = state.api_server.write().await;
+    let running = server.is_running();
+    let changed = {
+        let c = server.config();
+        c.port != wanted.port
+            || c.host != wanted.host
+            || c.api_key != wanted.api_key
+            || c.cors_origins != wanted.cors_origins
+    };
+    if running && (!wanted.enabled || changed) {
+        let _ = server.stop().await;
+    }
+    server.set_config(wanted.clone());
+    if wanted.enabled && !server.is_running() {
+        let provider: Arc<dyn clowd_api::InferenceProvider> =
+            Arc::new(crate::api::AppStateProvider::new(Arc::clone(state)));
+        server
+            .start(provider)
+            .await
+            .map_err(|e| CommandError::internal(format!("API server: {}", e)))?;
+    }
     Ok(())
 }
 
@@ -319,5 +487,6 @@ pub async fn reset_settings(state: State<'_, Arc<AppState>>) -> CommandResult<Se
     }
     let fresh = SettingsData::load_or_default(&state.data_dir);
     *state.settings.write().await = fresh.clone();
+    apply_settings(state.inner(), &fresh).await?;
     Ok(fresh)
 }

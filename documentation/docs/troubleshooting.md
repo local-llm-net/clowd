@@ -31,15 +31,15 @@ Usually the model hit its `maxTokens` limit. Bump it in **Settings → Inference
 
 ## API server won't start
 
-- **Port in use** — change the port in **Coding → API Server**. `lsof -i :11434` shows what's holding it.
-- **Permission denied** — ports < 1024 need elevated privileges. Use 11434 or 8080.
+- **Port in use** — change the port in **Coding → API Server**. `lsof -i :11435` shows what's holding it.
+- **Permission denied** — ports < 1024 need elevated privileges. Use 11435 or another port above 1024.
 
 ## Cursor / Continue says "model not found"
 
 Make sure the **model** field in your editor config matches what `/v1/models` returns:
 
 ```bash
-curl http://localhost:11434/v1/models
+curl http://localhost:11435/v1/models
 ```
 
 Both `clowd` (alias) and the loaded model's filename work.

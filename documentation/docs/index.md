@@ -55,7 +55,7 @@ Clowd is a CPU-first desktop runtime for **small language models**. It runs enti
 
 - :material-shield-lock:{ .lg .middle } **Private by default**
 
-    Offline mode on. No telemetry. Data lives in `~/.clowd/`.
+    No telemetry, no account, nothing sent without your action. Data lives in `~/.clowd/`.
 
     [:octicons-arrow-right-24: Privacy](privacy.md)
 

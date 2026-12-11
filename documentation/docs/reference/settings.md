@@ -1,6 +1,8 @@
 # Settings reference
 
-Settings live at `~/.clowd/settings.json` (atomic write, JSON pretty-printed). All defaults can be reset via **Settings → Reset to defaults**.
+Settings live at `~/.clowd/settings.json` (atomic write, JSON pretty-printed; `$CLOWD_HOME` overrides `~/.clowd`). All defaults can be reset via **Settings → Reset to defaults**. Saving applies changes immediately: the inference context is rebuilt on the next message and the API server is started, stopped or restarted to match.
+
+Files written by Clowd 0.2.0 are migrated on load (`version` < 2): inference, chunking and offline-mode values that still equal the old defaults are moved to the new defaults, because 0.2.0 saved them but never applied them. Values you changed, and the API port/host/token, are kept.
 
 ## Inference
 
@@ -8,21 +10,29 @@ Settings live at `~/.clowd/settings.json` (atomic write, JSON pretty-printed). A
 | --- | --- | --- | --- |
 | `preferGpu` | bool | `true` | Use GPU if `mullama` was built with GPU support. |
 | `useMmap` | bool | `true` | Memory-map model files (faster load, less RAM duplication). |
-| `nThreads` | u32 | `4` | CPU threads for inference. |
-| `defaultContextSize` | u32 | `4096` | Max context window. |
-| `maxTokens` | u32 | `2048` | Default max tokens per generation. |
-| `batchSize` | u32 | `512` | Prompt-evaluation batch size. |
+| `nThreads` | u32 | `0` (auto) | CPU threads. Auto = physical performance cores (P-cores only on Intel hybrid CPUs). Token generation is memory-bound: on a 12th-gen i9 laptop, 8 P-cores give 13.6 tok/s on a 3B model while all 24 hardware threads give 2.3 tok/s. |
+| `defaultContextSize` | u32 | `8192` | Context window in tokens (capped at the model's training length). Long chats are trimmed from the oldest message. |
+| `maxTokens` | u32 | `2048` | Max tokens per reply (API requests may override). |
+| `batchSize` | u32 | `2048` | Logical prompt-processing batch (llama.cpp's default; the physical micro-batch is 512). |
 | `temperature` | f32 | `0.7` | Sampling temperature. |
-| `topP` | f32 | `0.9` | Nucleus sampling cutoff. |
-| `topK` | u32 | `40` | Top-K sampling cutoff. |
+| `topP` | f32 | `0.95` | Nucleus cutoff, a loose safety net. |
+| `topK` | u32 | `40` | Top-K cutoff. |
+| `minP` | f32 | `0.05` | Min-P filter (drops tokens < 5% as likely as the best); does most of the filtering, as in current llama.cpp. |
+| `repeatPenalty` | f32 | `1.0` | Off. Repetition penalties hurt code, lists and structured output in modern instruct models. |
+| `flashAttention` | bool | `true` | Flash attention (needed for the 8-bit KV cache). |
+| `kvCacheType` | string | `q8_0` | KV-cache precision: `q8_0` halves conversation memory vs `f16` with no measurable quality loss. |
+
+Conversations keep their KV cache between turns: a follow-up only evaluates the new tokens. Hybrid models (Qwen3.5, Granite 4-H) restore a state snapshot instead.
 
 ## Models
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `embeddingModelId` | string | `snowflake-arctic-embed-xs` | Default embedding model id. |
-| `customEmbeddingPath` | string | `""` | Override path for a custom embedding GGUF. |
-| `autoDownloadEmbedding` | bool | `true` | Pull the default embedding model on first launch. |
+| `embeddingModelId` | string | `potion-base-8M` | Embedding model (Model2Vec static embeddings, 256 dims, ~30 MB, CPU-only). |
+| `customEmbeddingPath` | string | `""` | Override path for a custom embedding model. |
+| `autoDownloadEmbedding` | bool | `true` | Fetch the embedder on first launch. |
+| `lastChatModel` | string | `""` | Chat model to reload at startup (set when you load one, cleared when you unload). |
+| `autoLoadLastModel` | bool | `true` | Reload `lastChatModel` at startup. |
 
 ## Storage
 
@@ -39,28 +49,28 @@ Read-only paths that reflect the resolved data dir.
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `chunkSize` | `512` | Tokens per chunk. |
-| `chunkOverlap` | `50` | Token overlap between chunks. |
-| `minChunkSize` | `100` | Drop chunks below this size. |
+| `chunkSize` | `1000` | Characters per chunk (~250 tokens): enough context per excerpt, and five excerpts still fit an 8K window next to the chat. |
+| `chunkOverlap` | `150` | Characters shared by adjacent chunks (15%). |
+| `minChunkSize` | `100` | Merge chunks below this size. |
 
 ## Retrieval (RAG)
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `keywordWeight` | `0.5` | RRF weight for full-text hits. |
-| `semanticWeight` | `0.5` | RRF weight for vector hits. |
+| `keywordWeight` | `0.5` | RRF weight for BM25 (Tantivy) hits. |
+| `semanticWeight` | `0.5` | RRF weight for vector hits. Equal weights are the robust default for hybrid search. |
 | `retrievalTopK` | `5` | Chunks injected into the prompt. |
-| `rrfK` | `60` | RRF constant. |
+| `rrfK` | `60` | RRF constant (the standard value from Cormack et al.). |
 
 ## API server
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `apiEnabled` | `false` | Start the OpenAI-compatible API server. |
-| `apiPort` | `11434` | TCP port. |
-| `apiHost` | `127.0.0.1` | Bind address. |
-| `authToken` | `""` | Bearer token; empty = no auth. |
-| `corsOrigins` | `["http://localhost:*", "http://127.0.0.1:*"]` | Allowed CORS origins. |
+| `apiEnabled` | `false` | Run the API server (remembered across restarts once you start it). |
+| `apiPort` | `11435` | TCP port, next to Ollama's 11434 so both can run. Settings saved by 0.2.0 keep their port (it was 3000). |
+| `apiHost` | `127.0.0.1` | Bind address. Clowd refuses to listen on a non-loopback address without an auth token. |
+| `authToken` | `""` | Bearer token; empty = no auth (fine on loopback). |
+| `corsOrigins` | `["http://localhost:*", "http://127.0.0.1:*"]` | Allowed browser origins (`:*` = any port), so arbitrary websites cannot drive your local model. |
 
 ## Tools
 
@@ -78,11 +88,11 @@ Read-only paths that reflect the resolved data dir.
 | Field | Default | Description |
 | --- | --- | --- |
 | `telemetryEnabled` | `false` | Off — Clowd does not collect telemetry. |
-| `offlineMode` | `true` | Refuse network operations except explicit model downloads / tools. |
+| `offlineMode` | `false` | Block every request Clowd makes: model pulls, the embedder's first download, web search. Off by default because nothing is ever sent without a user action. |
 
 ## Appearance
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `theme` | `dark` | `dark` only for now. |
+| `theme` | `system` | `system` (follows the OS, live), `light` or `dark`. |
 | `fontSize` | `14` | Body font size in px. |

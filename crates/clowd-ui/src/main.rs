@@ -30,11 +30,9 @@ use clowd_storage::{SqliteStorage, SqliteVecStorage, Storage, VectorStorage};
 use commands::settings::SettingsData;
 use state::AppState;
 
-/// Get the clowd home directory
+/// Clowd's data directory: $CLOWD_HOME, else ~/.clowd.
 fn clowd_home() -> std::path::PathBuf {
-    dirs::home_dir()
-        .map(|h| h.join(".clowd"))
-        .expect("Could not determine home directory")
+    clowd_core::clowd_home()
 }
 
 /// Register the runtime-selected CPU backends (libggml-cpu-<isa>.so) when
@@ -122,10 +120,22 @@ fn main() {
     // Create tokio runtime for initialization
     let runtime = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
 
+    // Load persisted settings (or defaults if missing/corrupt)
+    let settings = SettingsData::load_or_default(&data_dir);
+    info!(
+        "Settings loaded (theme={}, api_enabled={}, offline={})",
+        settings.appearance.theme, settings.api.api_enabled, settings.privacy.offline_mode
+    );
+    if settings.privacy.offline_mode {
+        // model2vec / hf-hub: use the local cache only, never the network.
+        std::env::set_var("HF_HUB_OFFLINE", "1");
+    }
+
     // Initialize inference engine
     let engine = runtime.block_on(async { InferenceEngine::new() });
+    engine.set_runtime_options(settings.runtime_options());
     let engine = Arc::new(RwLock::new(engine));
-    info!("Inference engine initialized");
+    info!("Inference engine initialized ({:?})", settings.runtime_options());
 
     // Initialize scripting engine
     let scripting = Arc::new(ScriptingEngine::new(engine.clone()));
@@ -157,15 +167,9 @@ fn main() {
     let embedding_engine = Arc::new(RwLock::new(EmbeddingEngine::new(embedding_dims)));
     info!("Embedding engine initialized (model not yet loaded)");
 
-    // Load persisted settings (or defaults if missing/corrupt)
-    let settings = SettingsData::load_or_default(&data_dir);
-    info!(
-        "Settings loaded (theme={}, api_enabled={})",
-        settings.appearance.theme, settings.api.api_enabled
-    );
-
     // Snapshot tool config before settings move into AppState.
     let tool_config = settings.tools.clone();
+    let offline = settings.privacy.offline_mode;
 
     // Create app state (wrapped in Arc for API server sharing)
     let app_state = Arc::new(AppState::new(
@@ -194,7 +198,7 @@ fn main() {
         if tool_config.enable_calculator {
             tools.register_builtin(StdArc::new(Calculator::new()));
         }
-        if tool_config.enable_web_search {
+        if tool_config.enable_web_search && !offline {
             tools.register_builtin(StdArc::new(
                 WebSearchTool::new().with_brave_key(tool_config.brave_api_key.clone()),
             ));
@@ -337,18 +341,36 @@ fn main() {
                 });
             }
 
-            // Auto-load default models in a background task
-            let state = app.state::<Arc<AppState>>();
-            let models_dir = state.models_dir.clone();
-
-            // Spawn async task for auto-loading
+            // Start the API server if it was left enabled, and reload the
+            // last chat model, in the background.
+            let state = app.state::<Arc<AppState>>().inner().clone();
+            let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                // Give the UI time to start
-                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-
-                // TODO: Check if default models are downloaded and load them
-                // This will be implemented when we add Ollama model pulling support
-                info!("Auto-load check: models directory at {}", models_dir.display());
+                let settings = state.settings.read().await.clone();
+                if settings.api.api_enabled {
+                    match commands::settings::apply_settings(&state, &settings).await {
+                        Ok(()) => info!("API server listening on {}", settings.api_config().endpoint()),
+                        Err(e) => tracing::warn!("API server did not start: {}", e),
+                    }
+                }
+                let last = settings.models.last_chat_model.clone();
+                if settings.models.auto_load_last_model && !last.is_empty() {
+                    if std::path::Path::new(&last).exists() {
+                        let _ = handle.emit("model:loading", &last);
+                        match commands::models::load_model_path(&state, &last, false).await {
+                            Ok(name) => {
+                                info!("Reloaded last model: {}", name);
+                                let _ = handle.emit("model:loaded", &name);
+                            }
+                            Err(e) => {
+                                tracing::warn!("Could not reload last model {}: {}", last, e);
+                                let _ = handle.emit("model:load-failed", e.to_string());
+                            }
+                        }
+                    } else {
+                        tracing::warn!("Last model {} no longer exists", last);
+                    }
+                }
             });
 
             Ok(())

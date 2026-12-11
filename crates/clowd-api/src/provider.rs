@@ -35,11 +35,84 @@ impl ProviderError {
     }
 }
 
-/// A stream of generated text tokens from a single request. Receiving `None`
-/// indicates clean end-of-stream.
-pub type GenerationStream = mpsc::Receiver<String>;
+/// One chat message. `role` is "system", "user" or "assistant".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub role: String,
+    pub content: String,
+}
 
-/// The minimal surface the API server needs to serve OpenAI-compat endpoints.
+impl Message {
+    pub fn new(role: impl Into<String>, content: impl Into<String>) -> Self {
+        Self { role: role.into(), content: content.into() }
+    }
+}
+
+/// Sampling parameters from the request. `None` means "use the host's
+/// defaults" (Clowd uses the user's Settings -> Inference values).
+#[derive(Debug, Clone, Default)]
+pub struct GenerationParams {
+    pub max_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+    pub top_p: Option<f32>,
+    pub top_k: Option<i32>,
+    pub min_p: Option<f32>,
+    pub repeat_penalty: Option<f32>,
+    pub presence_penalty: Option<f32>,
+    pub frequency_penalty: Option<f32>,
+    pub seed: Option<u32>,
+    pub stop: Vec<String>,
+}
+
+/// Why generation ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FinishReason {
+    #[default]
+    Stop,
+    Length,
+}
+
+impl FinishReason {
+    /// OpenAI / Ollama spelling.
+    pub fn openai(self) -> &'static str {
+        match self {
+            FinishReason::Stop => "stop",
+            FinishReason::Length => "length",
+        }
+    }
+    /// Anthropic spelling.
+    pub fn anthropic(self) -> &'static str {
+        match self {
+            FinishReason::Stop => "end_turn",
+            FinishReason::Length => "max_tokens",
+        }
+    }
+}
+
+/// Token counts reported at the end of a generation.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Usage {
+    pub prompt_tokens: u32,
+    pub completion_tokens: u32,
+    pub finish_reason: FinishReason,
+}
+
+/// One item of a generation stream.
+#[derive(Debug, Clone)]
+pub enum StreamItem {
+    /// Next piece of generated text.
+    Token(String),
+    /// Generation finished normally.
+    Done(Usage),
+    /// Generation failed part-way.
+    Error(String),
+}
+
+/// A stream of generation events for a single request. A channel that closes
+/// without `Done` means the generation was cancelled.
+pub type GenerationStream = mpsc::Receiver<StreamItem>;
+
+/// The minimal surface the API server needs to serve the compatible endpoints.
 #[async_trait]
 pub trait InferenceProvider: Send + Sync {
     /// Name of the currently-loaded chat model, if any. Surfaced via `/v1/models`
@@ -57,17 +130,30 @@ pub trait InferenceProvider: Send + Sync {
     /// alias so clients with hard-coded model names work out of the box.
     async fn list_models(&self) -> Vec<String>;
 
-    /// Generate a complete response. Used for non-streaming requests.
-    async fn generate(&self, prompt: &str, max_tokens: usize) -> ProviderResult<String>;
-
-    /// Generate a streaming response. Each value sent on the channel is a
-    /// token's text. The channel closes when generation is done.
-    async fn generate_streaming(
+    /// Stream a chat completion. The provider applies the model's chat
+    /// template to `messages`.
+    async fn chat(
         &self,
-        prompt: &str,
-        max_tokens: usize,
+        messages: Vec<Message>,
+        params: GenerationParams,
     ) -> ProviderResult<GenerationStream>;
+
+    /// Stream a raw text completion (no chat template).
+    async fn complete(&self, prompt: String, params: GenerationParams) -> ProviderResult<GenerationStream>;
 
     /// Embed a single text into a vector.
     async fn embed(&self, text: &str) -> ProviderResult<Vec<f32>>;
+}
+
+/// Drain a stream into the full text plus usage.
+pub async fn collect_stream(mut stream: GenerationStream) -> ProviderResult<(String, Usage)> {
+    let mut text = String::new();
+    while let Some(item) = stream.recv().await {
+        match item {
+            StreamItem::Token(t) => text.push_str(&t),
+            StreamItem::Done(usage) => return Ok((text, usage)),
+            StreamItem::Error(e) => return Err(ProviderError::Inference(e)),
+        }
+    }
+    Ok((text, Usage::default()))
 }

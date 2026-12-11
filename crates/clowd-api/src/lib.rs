@@ -22,6 +22,9 @@ pub mod provider;
 pub mod server;
 pub mod types;
 
-pub use config::ApiServerConfig;
-pub use provider::{GenerationStream, InferenceProvider, ProviderError, ProviderResult};
+pub use config::{ApiServerConfig, DEFAULT_PORT};
+pub use provider::{
+    collect_stream, FinishReason, GenerationParams, GenerationStream, InferenceProvider, Message,
+    ProviderError, ProviderResult, StreamItem, Usage,
+};
 pub use server::{ApiServer, ApiServerError, SharedApiServer};

@@ -1,6 +1,6 @@
 //! Chat completion engine.
 
-use crate::model::InferenceEngine;
+use crate::model::{ChatTurn, InferenceEngine, SamplingOptions, StopReason};
 use clowd_core::{ClowdError, Result};
 use futures::Stream;
 use serde::{Deserialize, Serialize};
@@ -39,8 +39,8 @@ impl Default for ChatRequest {
         Self {
             messages: Vec::new(),
             max_tokens: Some(2048),
-            temperature: Some(0.7),
-            top_p: Some(0.9),
+            temperature: None,
+            top_p: None,
             stream: false,
         }
     }
@@ -104,35 +104,42 @@ impl ChatEngine {
         &self.engine
     }
 
-    /// Generate a chat completion (non-streaming).
+    /// Generate a chat completion (non-streaming) with the model's chat template.
     pub async fn complete(&self, request: ChatRequest) -> Result<ChatResponse> {
         if request.messages.is_empty() {
             return Err(ClowdError::inference("No messages provided"));
         }
 
         let engine = self.engine.read().await;
-
-        // Check if model is loaded
         if !engine.is_loaded().await {
             return Err(ClowdError::inference(
                 "No model loaded. Please load a model first.",
             ));
         }
 
-        // Format messages into a prompt
-        let prompt = self.format_prompt(&request.messages);
-        let max_tokens = request.max_tokens.unwrap_or(self.max_tokens);
-
-        // Generate response
-        let generated = engine.generate(&prompt, max_tokens).await?;
+        let defaults = SamplingOptions::default();
+        let options = SamplingOptions {
+            max_tokens: request.max_tokens.unwrap_or(self.max_tokens),
+            temperature: request.temperature.unwrap_or(defaults.temperature),
+            top_p: request.top_p.unwrap_or(defaults.top_p),
+            ..defaults
+        };
+        let output = engine.chat(to_turns(&request.messages), options).await?;
+        let (tokens_used, finish_reason) = match &output.stats {
+            Some(s) => (
+                s.completion_tokens,
+                if s.stop_reason == StopReason::Length { FinishReason::Length } else { FinishReason::Stop },
+            ),
+            None => (0, FinishReason::Stop),
+        };
 
         Ok(ChatResponse {
             message: ChatMessage {
                 role: Role::Assistant,
-                content: generated,
+                content: output.text,
             },
-            tokens_used: max_tokens,
-            finish_reason: FinishReason::Stop,
+            tokens_used,
+            finish_reason,
         })
     }
 
@@ -144,40 +151,49 @@ impl ChatEngine {
         if request.messages.is_empty() {
             return Err(ClowdError::inference("No messages provided"));
         }
-
-        // For now, return an empty stream until we implement streaming
-        // This will be enhanced once mullama's streaming feature is integrated
-        let stream = futures::stream::empty();
+        let defaults = SamplingOptions::default();
+        let options = SamplingOptions {
+            max_tokens: request.max_tokens.unwrap_or(self.max_tokens),
+            temperature: request.temperature.unwrap_or(defaults.temperature),
+            top_p: request.top_p.unwrap_or(defaults.top_p),
+            ..defaults
+        };
+        let rx = self
+            .engine
+            .read()
+            .await
+            .chat_stream(to_turns(&request.messages), options)
+            .await?;
+        let stream = futures::stream::unfold(rx, |mut rx| async move {
+            let tok = rx.recv().await?;
+            let item = if tok.is_done && tok.stats.is_none() && tok.text.starts_with("Error") {
+                Err(ClowdError::inference(tok.text))
+            } else {
+                Ok(StreamToken { token: tok.text, done: tok.is_done })
+            };
+            Some((item, rx))
+        });
         Ok(Box::pin(stream))
     }
 
-    /// Format messages into a prompt string for the model.
-    pub fn format_prompt(&self, messages: &[ChatMessage]) -> String {
-        let mut prompt = String::new();
-
-        for message in messages {
-            match message.role {
-                Role::System => {
-                    prompt.push_str("<|system|>\n");
-                    prompt.push_str(&message.content);
-                    prompt.push_str("\n<|end|>\n");
-                }
-                Role::User => {
-                    prompt.push_str("<|user|>\n");
-                    prompt.push_str(&message.content);
-                    prompt.push_str("\n<|end|>\n");
-                }
-                Role::Assistant => {
-                    prompt.push_str("<|assistant|>\n");
-                    prompt.push_str(&message.content);
-                    prompt.push_str("\n<|end|>\n");
-                }
-            }
-        }
-
-        prompt.push_str("<|assistant|>\n");
-        prompt
+    /// Render messages with the loaded model's chat template.
+    pub async fn format_prompt(&self, messages: &[ChatMessage]) -> Result<String> {
+        self.engine.read().await.render_chat_prompt(&to_turns(messages)).await
     }
+}
+
+fn to_turns(messages: &[ChatMessage]) -> Vec<ChatTurn> {
+    messages
+        .iter()
+        .map(|m| {
+            let role = match m.role {
+                Role::System => "system",
+                Role::User => "user",
+                Role::Assistant => "assistant",
+            };
+            ChatTurn::new(role, m.content.clone())
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -185,21 +201,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_format_prompt() {
-        let engine = ChatEngine::new_standalone();
+    fn test_to_turns() {
         let messages = vec![
-            ChatMessage {
-                role: Role::System,
-                content: "You are a helpful assistant.".to_string(),
-            },
-            ChatMessage {
-                role: Role::User,
-                content: "Hello!".to_string(),
-            },
+            ChatMessage { role: Role::System, content: "You are a helpful assistant.".to_string() },
+            ChatMessage { role: Role::User, content: "Hello!".to_string() },
         ];
+        let turns = to_turns(&messages);
+        assert_eq!(turns[0], ChatTurn::system("You are a helpful assistant."));
+        assert_eq!(turns[1], ChatTurn::user("Hello!"));
+    }
 
-        let prompt = engine.format_prompt(&messages);
-        assert!(prompt.contains("You are a helpful assistant."));
-        assert!(prompt.contains("Hello!"));
+    #[tokio::test]
+    async fn test_complete_without_model_fails() {
+        let engine = ChatEngine::new_standalone();
+        let request = ChatRequest {
+            messages: vec![ChatMessage { role: Role::User, content: "hi".into() }],
+            ..Default::default()
+        };
+        assert!(engine.complete(request).await.is_err());
     }
 }
