@@ -22,7 +22,7 @@
 
 <br/>
 
-<img src="docs/images/site-home.png" alt="The Clowd website homepage at clowd.local-llm.net: headline 'Run local LLMs on your laptop. Privately. Fast. Beautifully.', a short description of the CPU-first Tauri 2 + Rust desktop runtime, and download and quickstart buttons" width="820" />
+<img src="docs/images/clowd-chat.png" alt="The Clowd desktop app in dark mode: the chat view with conversation history on the left, a question asking for a Python palindrome function, and Qwen3.5 4B's streamed answer with a syntax-highlighted code block and a two-sentence explanation" width="820" />
 
 </div>
 
@@ -37,16 +37,20 @@ Clowd is a CPU-first desktop runtime for **small language models**. It runs enti
 - 🧑‍💻 **Coding integration** — built-in OpenAI/Anthropic/Ollama-compatible API server for Cursor, Continue, VS Code, and any tool that speaks `chat/completions`.
 - 🛠 **Tool calling** — MCP server support over stdio, plus built-in web search (DuckDuckGo / Brave), URL fetch, sandboxed file I/O, and calculator.
 - 🎙 **Voice in** — push-to-talk transcription via Whisper.
-- 🔒 **Private by default** — offline mode on by default; no telemetry; data lives in `~/.clowd/`.
+- 🔒 **Private by default** — no telemetry, no account, no network request without your action; an Offline mode switch blocks even those. Data lives in `~/.clowd/`.
 - ⚡ **CPU-first** — designed for small, quantized models that run great on laptops without a GPU.
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/site-features.png" alt="The Clowd website features page: 'everything in the app' with cards for streaming chat, markdown and code, tok/s readout, regeneration, voice input and session history" width="820" />
+  <img src="docs/images/clowd-models.png" alt="The Clowd Models page in light mode: system information (CPU, RAM, GPU, storage), memory usage of the loaded model, and the model catalog with Qwen3.5 0.8B, 2B and the recommended Qwen3.5 4B, each with download size and a Pull button" width="820" />
 </p>
 
-_Screenshots of [clowd.local-llm.net](https://clowd.local-llm.net), built and served locally from the site repository._
+<p align="center">
+  <img src="docs/images/clowd-api.png" alt="A terminal running curl against Clowd's OpenAI-compatible endpoint at localhost:11435/v1/chat/completions, showing the JSON reply from qwen3.5-4b with finish reason stop and token usage" width="820" />
+</p>
+
+_Real screenshots of the Linux build (Qwen3.5 4B on a laptop CPU), taken under Xvfb._
 
 ## Install
 
@@ -60,7 +64,9 @@ Installers are built by the [release workflow](./.github/workflows/release.yml) 
 
 ### Build from source
 
-Requirements: a recent stable **Rust** toolchain (1.92+, required by the Tauri dependencies), **Node 20.19+** (or 22.12+), **CMake** and a C/C++ compiler (llama.cpp and whisper.cpp are compiled from source), the [Tauri CLI](https://v2.tauri.app/reference/cli/) (`cargo install tauri-cli --version "^2"`), and on Linux the WebKitGTK libraries. Clowd depends on [mullama](https://github.com/local-llm-net/mullama) as a path dependency, so clone it next to this repo:
+Requirements to run: a 64-bit CPU with AVX2 (any x86-64 laptop from the last ~10 years; Apple Silicon on macOS), and about 4 GB of free RAM for the recommended model (8 GB machines: pick Qwen3.5 2B or 0.8B). No GPU needed.
+
+Requirements to build: a recent stable **Rust** toolchain (1.92+, required by the Tauri dependencies), **Node 20.19+** (or 22.12+), **CMake** and a C/C++ compiler (llama.cpp and whisper.cpp are compiled from source), the [Tauri CLI](https://v2.tauri.app/reference/cli/) (`cargo install tauri-cli --version "^2"`), and on Linux the WebKitGTK libraries. Clowd depends on [mullama](https://github.com/local-llm-net/mullama) as a path dependency, so clone it next to this repo:
 
 ```bash
 # Linux only
@@ -75,27 +81,42 @@ cargo tauri dev      # development build with hot reload
 cargo tauri build    # installers land in target/release/bundle/
 ```
 
+On Linux, llama.cpp is built as shared libraries with runtime CPU-variant selection (AVX2 / AVX-512 / AVX-VNNI ...); the .deb and AppImage bundle them under `usr/lib/Clowd`, and `target/release/clowd` finds them next to itself, so no `LD_LIBRARY_PATH` is needed.
+
 See the [install guide](./documentation/docs/getting-started/install.md) and [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
 
 ## Quickstart
 
 1. **Install** Clowd (see above).
-2. **Pick a model** from the Models tab (`Llama 3.2 3B` is a good first choice — runs in ~4 GB RAM).
-3. **Chat.** That's it.
+2. **Pick a model**: Models → Model Catalog → **Qwen3.5 4B** (marked Recommended; Apache-2.0, 3.3 GB download, ~4 GB RAM, about 10 tok/s on 8 laptop performance cores). Or load any GGUF you put in `~/.clowd/models/`. Clowd reloads it on the next start.
+3. **Chat.** Follow-up messages reuse the conversation's KV cache, so they start answering almost immediately.
 
-Need RAG? Drop documents into the Documents tab. Need an API? Start the API server in the Coding tab and point your editor at `http://localhost:3000/v1` (the port is configurable under Settings → API).
+Need RAG? Add documents in the Documents tab and turn on **Smart Search** in the chat; answers cite the excerpts they used. Need an API? Start it in Coding → API Server (it is remembered across restarts) and point your editor at `http://localhost:11435/v1`. Voice input: Settings → Models → Voice input → Download (Whisper base.en, 148 MB).
+
+### Defaults
+
+Tuned for small models on a laptop CPU; everything is adjustable in Settings ([reference](./documentation/docs/reference/settings.md)).
+
+| Setting | Default | Why |
+| --- | --- | --- |
+| Threads | auto: physical performance cores | Token generation is memory-bound; hyperthreads and E-cores slow it down (13.6 vs 2.3 tok/s for a 3B model on an i9-12950HX) |
+| Context | 8192 tokens, 8-bit KV cache, flash attention | Room for chat + RAG excerpts at half the KV memory |
+| Sampling | temperature 0.7, top-p 0.95, top-k 40, min-p 0.05, repeat penalty off | Current llama.cpp practice; penalties hurt code and lists |
+| RAG | 1000-char chunks, 150 overlap, BM25 + vectors fused with RRF (k=60), top 5 | ~250-token excerpts, five fit next to the chat |
+| API | `127.0.0.1:11435`, off until started, localhost-only CORS | Next to Ollama's 11434 so both run; refuses non-loopback without a token |
+| Theme | follows the system | Light and dark |
 
 ## Use it with your editor
 
 **Cursor / Continue / VS Code Copilot Chat** — set:
 
 ```yaml
-baseURL: http://localhost:3000/v1   # default port; change it under Settings -> API
+baseURL: http://localhost:11435/v1  # default port; change it under Settings -> API
 apiKey:  not-needed                 # or set a bearer token in Clowd's Settings
 model:   clowd                      # any name works; Clowd answers with the loaded model
 ```
 
-Clowd implements OpenAI's `/v1/chat/completions` (streaming SSE), `/v1/completions`, `/v1/embeddings`, and `/v1/models`, plus Anthropic `/v1/messages` and Ollama `/api/chat`, `/api/generate`, and `/api/tags` for compatibility.
+Clowd implements OpenAI's `/v1/chat/completions` (streaming SSE), `/v1/completions`, `/v1/embeddings`, and `/v1/models`, plus Anthropic `/v1/messages` (with SSE streaming) and Ollama `/api/chat`, `/api/generate` (NDJSON streaming) and `/api/tags`. Requests use the model's own chat template; sampling parameters you send override Settings.
 
 Full integration recipes are in the [Cursor](./documentation/docs/guides/using-with-cursor.md) and [Continue](./documentation/docs/guides/using-with-continue.md) guides.
 
@@ -123,7 +144,7 @@ Rust workspace, Tauri 2 shell, Vue 3 + Pinia frontend, Tailwind theme.
 | `clowd-storage` | SQLite + sqlite-vec (sessions, messages, vectors) |
 | `clowd-search` | Tantivy full-text + hybrid retrieval |
 | `clowd-tools` | MCP client, built-in tools |
-| `clowd-audio` | Whisper transcription |
+| `clowd-audio` | Whisper transcription (vendored whisper.cpp built against mullama's ggml) |
 | `clowd-analytics` | DuckDB analytics |
 | `clowd-core` | Shared types, chunking, OCR (ocrs), hardware detection |
 | `clowd-scripting` | Rhai scripting engine |
