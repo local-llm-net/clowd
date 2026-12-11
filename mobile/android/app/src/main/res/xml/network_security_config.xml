@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Why cleartext HTTP is allowed:
+
+  Clowd Companion only ever talks to servers the user paired themselves
+  (their own clowd desktop app or mullama server). On a home LAN those
+  servers are reached by private IP (e.g. http://192.168.1.20:11435) or via
+  the Tailscale 100.x address, and there is no publicly trusted TLS
+  certificate for a private IP. Android blocks cleartext by default since
+  API 28, so without this the app could not reach a LAN server at all.
+
+  Mitigations: requests always carry the per-device bearer token from
+  pairing, Tailscale traffic is already encrypted by WireGuard, and the
+  pairing link lists an https MagicDNS URL (*.ts.net) where available,
+  which the app uses when it is reachable and the LAN route is not.
+  The app ships no analytics and contacts no third-party hosts.
+
+  Android's domain-config cannot match IP ranges, so cleartext has to be
+  permitted at the base-config level; user-added CAs are NOT trusted.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
