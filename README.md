@@ -22,7 +22,7 @@
 
 <br/>
 
-<img src="assets/brand/screenshot.png" alt="Clowd chat screenshot" width="820" />
+<img src="docs/images/site-home.png" alt="The Clowd website homepage at clowd.local-llm.net: headline 'Run local LLMs on your laptop. Privately. Fast. Beautifully.', a short description of the CPU-first Tauri 2 + Rust desktop runtime, and download and quickstart buttons" width="820" />
 
 </div>
 
@@ -39,6 +39,14 @@ Clowd is a CPU-first desktop runtime for **small language models**. It runs enti
 - 🎙 **Voice in** — push-to-talk transcription via Whisper.
 - 🔒 **Private by default** — offline mode on by default; no telemetry; data lives in `~/.clowd/`.
 - ⚡ **CPU-first** — designed for small, quantized models that run great on laptops without a GPU.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/site-features.png" alt="The Clowd website features page: 'everything in the app' with cards for streaming chat, markdown and code, tok/s readout, regeneration, voice input and session history" width="820" />
+</p>
+
+_Screenshots of [clowd.local-llm.net](https://clowd.local-llm.net), built and served locally from the site repository._
 
 ## Install
 
