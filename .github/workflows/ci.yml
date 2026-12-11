@@ -14,6 +14,11 @@ jobs:
   rust:
     name: Rust ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # mullama is a path dependency at ../mullama, and actions/checkout can't
+    # write outside the workspace, so check both repos out side by side.
+    defaults:
+      run:
+        working-directory: clowd
     strategy:
       fail-fast: false
       matrix:
@@ -21,13 +26,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: clowd
           fetch-depth: 0
 
       - name: Check out mullama (sibling dep)
         uses: actions/checkout@v4
         with:
           repository: local-llm-net/mullama
-          path: ../mullama
+          path: mullama
+          submodules: recursive
           fetch-depth: 1
 
       - name: Install Rust toolchain
@@ -39,6 +46,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: ${{ matrix.os }}
+          workspaces: clowd -> target
 
       - name: Install Linux system deps
         if: matrix.os == 'ubuntu-22.04'
