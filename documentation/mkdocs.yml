@@ -8,7 +8,6 @@ copyright: Copyright &copy; 2026 Neul Labs &middot; MIT
 
 theme:
   name: material
-  custom_dir: overrides
   language: en
   font:
     text: Inter
