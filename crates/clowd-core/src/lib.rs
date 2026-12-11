@@ -19,6 +19,6 @@ pub use conversion::{
     supported_extensions, ConversionOptions, ConversionResult, DocumentFormat, DocumentMetadata,
 };
 pub use error::{ClowdError, Result};
-pub use hardware::{calculate_compatibility, detect_system_info, estimate_tok_per_sec, format_bytes, get_live_stats, LiveStats};
+pub use hardware::{calculate_compatibility, detect_system_info, physical_cores, estimate_tok_per_sec, format_bytes, get_live_stats, LiveStats};
 pub use ingest::{prepare_document, prepare_documents, prepare_file, prepare_files, IngestionOptions, IngestionStats, PreparedDocument};
 pub use types::*;

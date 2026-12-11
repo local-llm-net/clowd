@@ -1,11 +1,12 @@
-//! Audio transcription using whisper.cpp via the `whisper-rs` binding.
+//! Audio transcription using the vendored whisper.cpp (see `crate::ffi`).
 //!
 //! ## Pipeline
-//! 1. Accept either a path to an audio file or raw encoded bytes (Opus/WAV/MP3).
+//! 1. Accept either a path to an audio file or raw encoded bytes (WAV/MP3/OGG
+//!    Vorbis/AAC; the chat UI converts mic recordings to 16 kHz WAV).
 //! 2. Decode with `symphonia` to interleaved f32 samples.
 //! 3. Down-mix to mono and resample to 16 kHz with `rubato` (Whisper's required
 //!    sample rate).
-//! 4. Run inference via `WhisperContext` and collect segments.
+//! 4. Run whisper.cpp on the shared ggml backend and collect segments.
 
 use clowd_core::{ClowdError, Result};
 use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
@@ -21,7 +22,8 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use tokio::sync::Mutex;
 use tracing::info;
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+
+use crate::ffi::WhisperContext;
 
 const WHISPER_SAMPLE_RATE: u32 = 16_000;
 
@@ -45,9 +47,8 @@ pub struct TranscriptionSegment {
 pub struct AudioTranscriber {
     /// Path to the Whisper ggml model file.
     model_path: Option<PathBuf>,
-    /// Loaded whisper context. `WhisperContext` is `Send + Sync` but we wrap
-    /// in a `Mutex` so multiple `transcribe()` calls don't overlap on the same
-    /// underlying state.
+    /// Loaded whisper context. Each call creates its own whisper state; the
+    /// `Mutex` keeps transcriptions sequential so they don't fight over cores.
     context: Option<Arc<Mutex<WhisperContext>>>,
     /// Two-letter ISO language hint (e.g. "en"). `None` enables auto-detect.
     language: Option<String>,
@@ -76,13 +77,15 @@ impl AudioTranscriber {
                 path.display()
             )));
         }
-        let path_str = path.to_string_lossy().to_string();
+        let load_path = path.clone();
         let context = tokio::task::spawn_blocking(move || {
-            WhisperContext::new_with_params(&path_str, WhisperContextParameters::default())
+            // whisper.cpp picks its devices from the ggml backend registry,
+            // which is populated by mullama's backend init (idempotent).
+            mullama::backend_init();
+            WhisperContext::load(&load_path)
         })
         .await
-        .map_err(|e| ClowdError::Audio(format!("whisper init join error: {}", e)))?
-        .map_err(|e| ClowdError::Audio(format!("whisper init: {}", e)))?;
+        .map_err(|e| ClowdError::Audio(format!("whisper init join error: {}", e)))??;
         info!("Whisper model loaded: {}", path.display());
         self.model_path = Some(path);
         self.context = Some(Arc::new(Mutex::new(context)));
@@ -129,58 +132,28 @@ impl AudioTranscriber {
             let duration_seconds = samples.len() as f32 / WHISPER_SAMPLE_RATE as f32;
 
             let ctx_guard = ctx.blocking_lock();
-            let mut state = ctx_guard
-                .create_state()
-                .map_err(|e| ClowdError::Audio(format!("whisper state: {}", e)))?;
+            let output = ctx_guard
+                .transcribe(&samples, language.as_deref(), num_cpus_or_default(), false)
+                .map_err(ClowdError::Audio)?;
 
-            let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-            params.set_print_progress(false);
-            params.set_print_realtime(false);
-            params.set_print_special(false);
-            params.set_print_timestamps(false);
-            if let Some(lang) = language.as_deref() {
-                params.set_language(Some(lang));
-            }
-            params.set_translate(false);
-            params.set_n_threads(num_cpus_or_default());
-
-            state
-                .full(params, &samples)
-                .map_err(|e| ClowdError::Audio(format!("whisper full: {}", e)))?;
-
-            let n_segments = state
-                .full_n_segments()
-                .map_err(|e| ClowdError::Audio(format!("whisper n_segments: {}", e)))?;
-            let mut segments = Vec::with_capacity(n_segments as usize);
             let mut transcript = String::new();
-            for i in 0..n_segments {
-                let segment_text = state
-                    .full_get_segment_text(i)
-                    .map_err(|e| ClowdError::Audio(format!("whisper segment text: {}", e)))?;
-                let t0 = state
-                    .full_get_segment_t0(i)
-                    .map_err(|e| ClowdError::Audio(format!("whisper t0: {}", e)))?
-                    as f32
-                    / 100.0;
-                let t1 = state
-                    .full_get_segment_t1(i)
-                    .map_err(|e| ClowdError::Audio(format!("whisper t1: {}", e)))?
-                    as f32
-                    / 100.0;
-                transcript.push_str(segment_text.trim_start());
-                if i + 1 < n_segments {
+            let mut segments = Vec::with_capacity(output.segments.len());
+            for (i, (text, t0, t1)) in output.segments.into_iter().enumerate() {
+                if i > 0 {
                     transcript.push(' ');
                 }
+                transcript.push_str(text.trim());
                 segments.push(TranscriptionSegment {
-                    text: segment_text,
-                    start: t0,
-                    end: t1,
+                    text,
+                    // whisper timestamps are in units of 10 ms
+                    start: t0 as f32 / 100.0,
+                    end: t1 as f32 / 100.0,
                 });
             }
 
             Ok(Transcription {
                 text: transcript.trim().to_string(),
-                language,
+                language: language.or(output.language),
                 duration_seconds,
                 segments,
             })
@@ -196,10 +169,10 @@ impl Default for AudioTranscriber {
     }
 }
 
-fn num_cpus_or_default() -> std::os::raw::c_int {
-    std::thread::available_parallelism()
-        .map(|n| n.get().min(8) as std::os::raw::c_int)
-        .unwrap_or(4)
+/// Whisper's encoder is compute-bound: use the physical cores (SMT siblings
+/// only add contention), capped at 8 where returns flatten out.
+fn num_cpus_or_default() -> i32 {
+    clowd_core::physical_cores().clamp(1, 8) as i32
 }
 
 /// Decode any symphonia-supported container into a mono 16 kHz f32 sample

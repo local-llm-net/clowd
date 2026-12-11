@@ -1,5 +1,6 @@
-//! clowd-audio: Speech-to-text using Whisper via mullama.
+//! clowd-audio: speech-to-text with whisper.cpp, sharing mullama's ggml.
 
+mod ffi;
 pub mod transcribe;
 
-pub use transcribe::AudioTranscriber;
+pub use transcribe::{AudioTranscriber, Transcription, TranscriptionSegment};

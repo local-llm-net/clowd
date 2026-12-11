@@ -4,6 +4,54 @@ use crate::types::{CompatibilityTier, GpuVendor, SystemInfo};
 use sysinfo::System;
 use tracing::info;
 
+/// Number of threads to use for CPU-bound LLM / Whisper work.
+///
+/// Token generation is memory-bandwidth bound and synchronizes all threads on
+/// every op, so SMT siblings and slow efficiency cores make it *slower*. Like
+/// llama.cpp's own default this counts physical performance cores: on Intel
+/// hybrid CPUs (P+E cores) only the P-cores, otherwise all physical cores.
+pub fn physical_cores() -> usize {
+    use std::sync::OnceLock;
+    static CORES: OnceLock<usize> = OnceLock::new();
+    *CORES.get_or_init(|| {
+        #[cfg(target_os = "linux")]
+        if let Some(n) = linux_performance_cores() {
+            return n;
+        }
+        System::new()
+            .physical_core_count()
+            .filter(|&n| n > 0)
+            .or_else(|| std::thread::available_parallelism().ok().map(|n| n.get()))
+            .unwrap_or(4)
+    })
+}
+
+/// Physical P-cores on Intel hybrid CPUs (`/sys/devices/cpu_core/cpus` only
+/// exists there). Counts distinct (package, core) pairs so SMT siblings of
+/// the same core are counted once.
+#[cfg(target_os = "linux")]
+fn linux_performance_cores() -> Option<usize> {
+    let list = std::fs::read_to_string("/sys/devices/cpu_core/cpus").ok()?;
+    let mut cores = std::collections::HashSet::new();
+    for part in list.trim().split(',') {
+        let (lo, hi) = match part.split_once('-') {
+            Some((a, b)) => (a.parse::<usize>().ok()?, b.parse::<usize>().ok()?),
+            None => {
+                let v = part.parse::<usize>().ok()?;
+                (v, v)
+            }
+        };
+        for cpu in lo..=hi {
+            let topo = format!("/sys/devices/system/cpu/cpu{}/topology", cpu);
+            let core = std::fs::read_to_string(format!("{}/core_id", topo)).ok()?;
+            let pkg = std::fs::read_to_string(format!("{}/physical_package_id", topo))
+                .unwrap_or_default();
+            cores.insert((pkg.trim().to_string(), core.trim().to_string()));
+        }
+    }
+    (!cores.is_empty()).then_some(cores.len())
+}
+
 /// Detect system hardware information.
 pub fn detect_system_info() -> SystemInfo {
     let mut sys = System::new_all();
