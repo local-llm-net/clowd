@@ -17,7 +17,12 @@ chrono.workspace = true
 mullama.workspace = true
 # Potion / Model2Vec static embeddings (pure-Rust, CPU-first, no llama.cpp).
 # `fancy-regex` avoids the C `onig` build; `hf-hub` lets it fetch the model.
-model2vec-rs = { version = "0.2.1", default-features = false, features = ["hf-hub", "fancy-regex"] }
+model2vec-rs = { version = "0.2.1", default-features = false, features = ["hf-hub"] }
+# The regex backend for model2vec's tokenizer, chosen here rather than via
+# model2vec's "fancy-regex"/"onig" features: those also enable tokenizers'
+# "esaxx_fast" (a C++ helper only used for tokenizer *training*), which builds
+# with the static MSVC runtime and breaks Windows links (LNK2038/LNK1169).
+tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
 futures = "0.3"
 dirs = "5"
 
