@@ -2,10 +2,30 @@
 
 use crate::traits::{Analytics, LatencyFilter, LatencyRow, MetricEvent, UsageFilter, UsageRow};
 use clowd_core::{ClowdError, Result};
-use duckdb::{params, Connection};
+use duckdb::{params, Config, Connection};
 use std::path::Path;
 use std::sync::Mutex;
 use tracing::info;
+
+/// Connection settings that keep DuckDB offline: Clowd never downloads
+/// extensions at runtime. Extensions it needs (JSON) are linked in at build
+/// time via the `duckdb` crate's features.
+fn offline_config() -> Result<Config> {
+    offline_config_in(None)
+}
+
+fn offline_config_in(extension_dir: Option<&Path>) -> Result<Config> {
+    let map = |e: duckdb::Error| ClowdError::Analytics(format!("Invalid DuckDB config: {}", e));
+    let mut config = Config::default()
+        .with("autoinstall_known_extensions", "false")
+        .map_err(map)?;
+    if let Some(dir) = extension_dir {
+        config = config
+            .with("extension_directory", dir.to_string_lossy())
+            .map_err(map)?;
+    }
+    Ok(config)
+}
 
 /// DuckDB-based analytics implementation.
 pub struct DuckDbAnalytics {
@@ -15,7 +35,7 @@ pub struct DuckDbAnalytics {
 impl DuckDbAnalytics {
     /// Create a new DuckDB analytics instance at the given path.
     pub fn new(path: impl AsRef<Path>) -> Result<Self> {
-        let conn = Connection::open(path.as_ref())
+        let conn = Connection::open_with_flags(path.as_ref(), offline_config()?)
             .map_err(|e| ClowdError::Analytics(format!("Failed to open DuckDB: {}", e)))?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -24,7 +44,7 @@ impl DuckDbAnalytics {
 
     /// Create an in-memory DuckDB instance (for testing).
     pub fn in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory().map_err(|e| {
+        let conn = Connection::open_in_memory_with_flags(offline_config()?).map_err(|e| {
             ClowdError::Analytics(format!("Failed to open in-memory DuckDB: {}", e))
         })?;
         Ok(Self {
@@ -188,6 +208,24 @@ mod tests {
     fn test_analytics_init() {
         let analytics = DuckDbAnalytics::in_memory().unwrap();
         analytics.init().unwrap();
+    }
+
+    #[test]
+    fn init_never_downloads_extensions() {
+        // The events table uses DuckDB's JSON type. With the extension linked in
+        // and auto-install off, creating it must not write to the extension dir.
+        let ext_dir = tempfile::tempdir().unwrap();
+        let conn =
+            Connection::open_in_memory_with_flags(offline_config_in(Some(ext_dir.path())).unwrap())
+                .unwrap();
+        let analytics = DuckDbAnalytics {
+            conn: Mutex::new(conn),
+        };
+        analytics.init().unwrap();
+        analytics
+            .record_event(MetricEvent::new("inference").with_model("m"))
+            .unwrap();
+        assert_eq!(std::fs::read_dir(ext_dir.path()).unwrap().count(), 0);
     }
 
     #[test]

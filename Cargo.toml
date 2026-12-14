@@ -47,7 +47,9 @@ sysinfo = "0.32"
 
 # Storage
 rusqlite = { version = "0.31", features = ["bundled", "load_extension"] }
-duckdb = { version = "1.0", features = ["bundled"] }
+# "json" links the JSON extension into the bundled DuckDB, so the events
+# table's JSON column never triggers a runtime extension download.
+duckdb = { version = "1.0", features = ["bundled", "json"] }
 
 # Inference
 # TODO: switch to crates.io once mullama republishes with `configs/**/*` in
