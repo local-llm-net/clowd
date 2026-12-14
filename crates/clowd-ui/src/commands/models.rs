@@ -2,21 +2,19 @@
 
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::{Emitter, State, Window};
 use walkdir::WalkDir;
 
 use crate::error::{CommandError, CommandResult};
 use crate::events::DownloadProgressEvent;
 use crate::state::{AppState, DefaultModelConfig};
+use crate::utils::format_file_size;
 
 // Re-import from the models module (not commands::models)
 use crate::models::catalog::{
-    get_catalog, get_compatibility, get_default_chat_model,
-    get_default_embedding_model, get_default_vision_model, get_models_by_type,
-    CatalogModel, CompatibilityTier, ModelType, SizeTier,
+    get_catalog, get_compatibility, get_models_by_type, CatalogModel, CompatibilityTier, ModelType,
 };
-use crate::models::manager::ModelManager;
 
 /// Model status
 #[derive(Clone, Serialize)]
@@ -55,11 +53,10 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
         let path = entry.path();
         if path.extension().map(|e| e == "gguf").unwrap_or(false) {
             if let Some(name) = path.file_stem().and_then(|n| n.to_str()) {
-                let size = std::fs::metadata(path)
-                    .map(|m| m.len())
-                    .unwrap_or(0);
+                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
 
-                let is_loaded = loaded_name.as_ref()
+                let is_loaded = loaded_name
+                    .as_ref()
                     .map(|n| n == name || path.to_string_lossy().contains(n))
                     .unwrap_or(false);
 
@@ -67,7 +64,11 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
                     id: path.to_string_lossy().to_string(),
                     name: name.to_string(),
                     size: format_file_size(size),
-                    status: if is_loaded { ModelStatus::Loaded } else { ModelStatus::Ready },
+                    status: if is_loaded {
+                        ModelStatus::Loaded
+                    } else {
+                        ModelStatus::Ready
+                    },
                     compatibility: "Compatible".to_string(),
                     download_progress: None,
                 });
@@ -75,39 +76,116 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
         }
     }
 
+    // Models pulled from the Ollama registry live in mullama's shared cache
+    // (blobs without a .gguf extension), not in the models directory.
+    if let Ok(client) = mullama::daemon::OllamaClient::new() {
+        for cached in client.list_cached() {
+            if !cached.gguf_path.exists() {
+                continue;
+            }
+            let id = cached.gguf_path.to_string_lossy().to_string();
+            if models.iter().any(|m| m.id == id) {
+                continue;
+            }
+            let name = ollama_display_name(&cached.name, &cached.tag);
+            let size = std::fs::metadata(&cached.gguf_path)
+                .map(|m| m.len())
+                .unwrap_or(0);
+            let is_loaded = loaded_name.as_deref() == Some(name.as_str());
+            models.push(ModelInfo {
+                id,
+                name,
+                size: format_file_size(size),
+                status: if is_loaded {
+                    ModelStatus::Loaded
+                } else {
+                    ModelStatus::Ready
+                },
+                compatibility: "Compatible".to_string(),
+                download_progress: None,
+            });
+        }
+    }
+
     Ok(models)
+}
+
+/// "qwen3.5" + "4b" -> "qwen3.5:4b" (names may already carry the tag).
+fn ollama_display_name(name: &str, tag: &str) -> String {
+    if name.contains(':') || tag.is_empty() {
+        name.to_string()
+    } else {
+        format!("{}:{}", name, tag)
+    }
+}
+
+/// Human-readable name for a model file: the Ollama name for pulled blobs,
+/// otherwise the file stem.
+fn model_display_name(path: &std::path::Path) -> String {
+    if let Ok(client) = mullama::daemon::OllamaClient::new() {
+        if let Some(m) = client
+            .list_cached()
+            .into_iter()
+            .find(|m| m.gguf_path == path)
+        {
+            return ollama_display_name(&m.name, &m.tag);
+        }
+    }
+    path.file_stem()
+        .and_then(|n| n.to_str())
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+/// Load a chat model file and make it the active model. With `remember`,
+/// it is saved as the model to reload at the next start.
+pub async fn load_model_path(
+    state: &Arc<AppState>,
+    model_path: &str,
+    remember: bool,
+) -> CommandResult<String> {
+    tracing::info!("Loading model: {}", model_path);
+
+    let path = std::path::PathBuf::from(model_path);
+    if !path.exists() {
+        return Err(CommandError::not_found("Model file not found"));
+    }
+    let model_name = model_display_name(&path);
+
+    // Apply the current runtime settings before loading (mmap / GPU).
+    let runtime = state.settings.read().await.runtime_options();
+    {
+        let engine = state.engine.write().await;
+        engine.set_runtime_options(runtime);
+        engine
+            .load_model(&path)
+            .await
+            .map_err(|e| CommandError::inference(e.to_string()))?;
+    }
+
+    *state.model_loaded.write().await = true;
+    *state.loaded_model_name.write().await = Some(model_name.clone());
+
+    if remember {
+        let settings = {
+            let mut s = state.settings.write().await;
+            s.models.last_chat_model = model_path.to_string();
+            s.clone()
+        };
+        if let Err(e) = settings.save(&state.data_dir) {
+            tracing::warn!("Could not remember last model: {}", e);
+        }
+    }
+    tracing::info!("Model loaded successfully: {}", model_name);
+    Ok(model_name)
 }
 
 /// Load a model
 #[tauri::command]
-pub async fn load_model(
-    state: State<'_, Arc<AppState>>,
-    model_path: String,
-) -> CommandResult<()> {
-    tracing::info!("Loading model: {}", model_path);
-
-    let path = std::path::PathBuf::from(&model_path);
-    if !path.exists() {
-        return Err(CommandError::not_found("Model file not found"));
-    }
-
-    let model_name = path.file_stem()
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown")
-        .to_string();
-
-    // Load the model
-    let engine = state.engine.write().await;
-    engine.load_model(&path)
+pub async fn load_model(state: State<'_, Arc<AppState>>, model_path: String) -> CommandResult<()> {
+    load_model_path(state.inner(), &model_path, true)
         .await
-        .map_err(|e| CommandError::inference(e.to_string()))?;
-
-    // Update state
-    *state.model_loaded.write().await = true;
-    *state.loaded_model_name.write().await = Some(model_name);
-
-    tracing::info!("Model loaded successfully");
-    Ok(())
+        .map(|_| ())
 }
 
 /// Unload the current model
@@ -115,11 +193,18 @@ pub async fn load_model(
 pub async fn unload_model(state: State<'_, Arc<AppState>>) -> CommandResult<()> {
     tracing::info!("Unloading model");
 
-    // Note: mullama/InferenceEngine may not have an explicit unload method
-    // For now we just clear our state - the model will be dropped when a new one loads
+    // Free the weights and the KV cache now rather than on the next load.
+    state.engine.read().await.unload().await;
     *state.model_loaded.write().await = false;
     *state.loaded_model_name.write().await = None;
 
+    // An explicit unload means "don't bring it back at the next start".
+    let settings = {
+        let mut s = state.settings.write().await;
+        s.models.last_chat_model.clear();
+        s.clone()
+    };
+    let _ = settings.save(&state.data_dir);
     Ok(())
 }
 
@@ -137,10 +222,15 @@ pub async fn download_model(
     model_id: String,
     quantization: String,
 ) -> CommandResult<String> {
-    use clowd_inference::{ModelCatalog, DownloadProgress};
+    use clowd_inference::{DownloadProgress, ModelCatalog};
     use tokio::sync::mpsc;
 
     tracing::info!("Downloading model: {} ({})", model_id, quantization);
+    if state.settings.read().await.privacy.offline_mode {
+        return Err(CommandError::invalid_input(
+            "Offline mode is on (Settings -> Privacy); model downloads are blocked",
+        ));
+    }
 
     // Create progress channel
     let (tx, mut rx) = mpsc::channel::<DownloadProgress>(32);
@@ -150,29 +240,36 @@ pub async fn download_model(
     // Spawn task to forward progress events
     tokio::spawn(async move {
         while let Some(progress) = rx.recv().await {
-            let _ = window_clone.emit("model:download", DownloadProgressEvent {
-                model_id: model_id_clone.clone(),
-                downloaded_bytes: progress.bytes_downloaded,
-                total_bytes: progress.total_bytes,
-                percentage: progress.percentage,
-            });
+            let _ = window_clone.emit(
+                "model:download",
+                DownloadProgressEvent {
+                    model_id: model_id_clone.clone(),
+                    downloaded_bytes: progress.bytes_downloaded,
+                    total_bytes: progress.total_bytes,
+                    percentage: progress.percentage,
+                },
+            );
         }
     });
 
     // Create catalog and download
     let mut catalog = ModelCatalog::new(state.models_dir.clone());
 
-    let installed = catalog.download_model(&model_id, &quantization, Some(tx))
+    let installed = catalog
+        .download_model(&model_id, &quantization, Some(tx))
         .await
         .map_err(|e| CommandError::inference(e.to_string()))?;
 
     // Emit completion event
-    let _ = window.emit("model:download", DownloadProgressEvent {
-        model_id: model_id.clone(),
-        downloaded_bytes: 0,
-        total_bytes: 0,
-        percentage: 100.0,
-    });
+    let _ = window.emit(
+        "model:download",
+        DownloadProgressEvent {
+            model_id: model_id.clone(),
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            percentage: 100.0,
+        },
+    );
 
     Ok(installed.local_path)
 }
@@ -187,23 +284,6 @@ pub async fn is_model_loaded(state: State<'_, Arc<AppState>>) -> CommandResult<b
 #[tauri::command]
 pub async fn is_embedding_model_loaded(state: State<'_, Arc<AppState>>) -> CommandResult<bool> {
     Ok(*state.embedding_loaded.read().await)
-}
-
-/// Format file size to human readable
-fn format_file_size(bytes: u64) -> String {
-    const KB: u64 = 1024;
-    const MB: u64 = KB * 1024;
-    const GB: u64 = MB * 1024;
-
-    if bytes >= GB {
-        format!("{:.1} GB", bytes as f64 / GB as f64)
-    } else if bytes >= MB {
-        format!("{:.1} MB", bytes as f64 / MB as f64)
-    } else if bytes >= KB {
-        format!("{:.1} KB", bytes as f64 / KB as f64)
-    } else {
-        format!("{} B", bytes)
-    }
 }
 
 // ===================== CATALOG COMMANDS =====================
@@ -243,7 +323,9 @@ impl From<&CatalogModel> for CatalogModelInfo {
 
 /// Get the curated model catalog
 #[tauri::command]
-pub async fn get_model_catalog(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<CatalogModelInfo>> {
+pub async fn get_model_catalog(
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<Vec<CatalogModelInfo>> {
     let catalog = get_catalog();
     let manager = state.model_manager.read().await;
     let budget = manager.budget();
@@ -305,6 +387,10 @@ pub async fn get_models_by_type_cmd(
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagerStatsInfo {
+    /// RAM budget, used and available in bytes (what the UI reads).
+    pub budget: u64,
+    pub used: u64,
+    pub available: u64,
     pub ram_budget_mb: u64,
     pub ram_used_mb: u64,
     pub ram_available_mb: u64,
@@ -317,21 +403,35 @@ pub struct ManagerStatsInfo {
 
 /// Get model manager statistics
 #[tauri::command]
-pub async fn get_model_manager_stats(state: State<'_, Arc<AppState>>) -> CommandResult<ManagerStatsInfo> {
+pub async fn get_model_manager_stats(
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<ManagerStatsInfo> {
     let manager = state.model_manager.read().await;
     let stats = manager.get_stats();
 
+    // The loaded chat model's weights dominate memory use; the KV cache is
+    // small next to them with the 8-bit cache.
+    let mut used = stats.ram_used;
+    if let Some(path) = state.engine.read().await.loaded_model_path().await {
+        used = used.max(std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0));
+    }
+    let budget = stats.ram_budget;
+    let chat_loaded = stats.chat_loaded || *state.model_loaded.read().await;
+
     Ok(ManagerStatsInfo {
-        ram_budget_mb: stats.ram_budget / (1024 * 1024),
-        ram_used_mb: stats.ram_used / (1024 * 1024),
-        ram_available_mb: stats.ram_available / (1024 * 1024),
-        ram_budget_percent: if stats.ram_budget > 0 {
-            (stats.ram_used as f32 / stats.ram_budget as f32) * 100.0
+        budget,
+        used,
+        available: budget.saturating_sub(used),
+        ram_budget_mb: budget / (1024 * 1024),
+        ram_used_mb: used / (1024 * 1024),
+        ram_available_mb: budget.saturating_sub(used) / (1024 * 1024),
+        ram_budget_percent: if budget > 0 {
+            (used as f32 / budget as f32) * 100.0
         } else {
             0.0
         },
-        loaded_count: stats.loaded_count,
-        chat_loaded: stats.chat_loaded,
+        loaded_count: stats.loaded_count.max(chat_loaded as usize),
+        chat_loaded,
         embedding_loaded: stats.embedding_loaded,
         vision_loaded: stats.vision_loaded,
     })
@@ -350,7 +450,9 @@ pub struct LoadedModelInfo {
 
 /// Get all currently loaded models
 #[tauri::command]
-pub async fn get_loaded_models(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<LoadedModelInfo>> {
+pub async fn get_loaded_models(
+    state: State<'_, Arc<AppState>>,
+) -> CommandResult<Vec<LoadedModelInfo>> {
     let manager = state.model_manager.read().await;
 
     let models: Vec<LoadedModelInfo> = manager
@@ -411,6 +513,11 @@ pub async fn pull_ollama_model(
     use mullama::daemon::OllamaClient;
 
     tracing::info!("Pulling Ollama model: {}", ollama_name);
+    if _state.settings.read().await.privacy.offline_mode {
+        return Err(CommandError::invalid_input(
+            "Offline mode is on (Settings -> Privacy); model downloads are blocked",
+        ));
+    }
 
     // Emit starting event
     let _ = window.emit(
@@ -480,6 +587,10 @@ pub async fn pull_ollama_model(
         },
     );
 
-    tracing::info!("Model pulled successfully: {} -> {}", ollama_name, gguf_path);
+    tracing::info!(
+        "Model pulled successfully: {} -> {}",
+        ollama_name,
+        gguf_path
+    );
     Ok(gguf_path)
 }

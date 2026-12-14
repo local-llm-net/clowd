@@ -22,10 +22,12 @@ clowd-audio.workspace = true
 clowd-tools.workspace = true
 clowd-api.workspace = true
 clowd-scripting.workspace = true
+clowd-remote.workspace = true
 
 # Tauri
 tauri.workspace = true
 tauri-plugin-notification.workspace = true
+tauri-plugin-dialog.workspace = true
 
 # Async runtime
 tokio.workspace = true
@@ -64,3 +66,5 @@ rusqlite.workspace = true
 
 # Model pulling
 mullama.workspace = true
+# Whisper model download (already used by clowd-core)
+ureq = "2.10"

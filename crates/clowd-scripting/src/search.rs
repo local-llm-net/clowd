@@ -32,7 +32,10 @@ pub struct SearchResult {
 pub async fn duckduckgo_search(query: &str, num_results: usize) -> Result<Vec<SearchResult>> {
     let num_results = num_results.min(10); // Cap at 10 results
 
-    debug!("Searching DuckDuckGo for: {} (max {} results)", query, num_results);
+    debug!(
+        "Searching DuckDuckGo for: {} (max {} results)",
+        query, num_results
+    );
 
     let client = reqwest::Client::builder()
         .user_agent(USER_AGENT)
@@ -147,9 +150,7 @@ fn extract_redirect_url(redirect_url: &str) -> Option<String> {
         let encoded_url = &url_part[..end];
 
         // URL decode
-        urlencoding::decode(encoded_url)
-            .ok()
-            .map(|s| s.to_string())
+        urlencoding::decode(encoded_url).ok().map(|s| s.to_string())
     } else {
         None
     }

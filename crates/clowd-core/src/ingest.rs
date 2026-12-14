@@ -181,10 +181,7 @@ pub fn prepare_documents(
 /// let prepared = prepare_file("/path/to/document.pdf", IngestionOptions::default()).unwrap();
 /// println!("Extracted {} chunks from PDF", prepared.chunk_count());
 /// ```
-pub fn prepare_file(
-    path: impl AsRef<Path>,
-    options: IngestionOptions,
-) -> Result<PreparedDocument> {
+pub fn prepare_file(path: impl AsRef<Path>, options: IngestionOptions) -> Result<PreparedDocument> {
     let path = path.as_ref();
 
     // Convert the file to text
@@ -253,8 +250,7 @@ mod tests {
     #[test]
     fn test_prepare_document_chunks_long_text() {
         let long_content = "Word ".repeat(500); // ~2500 characters
-        let options = IngestionOptions::default()
-            .with_chunking(ChunkingConfig::with_size(200));
+        let options = IngestionOptions::default().with_chunking(ChunkingConfig::with_size(200));
 
         let prepared = prepare_document("Long Doc", &long_content, options).unwrap();
 

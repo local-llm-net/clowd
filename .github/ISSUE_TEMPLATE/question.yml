@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        For broader discussion please use [Discussions](https://github.com/clowd-app/clowd/discussions).
+        For broader discussion please use [Discussions](https://github.com/local-llm-net/clowd/discussions).
         Use this template for narrow, answerable questions.
 
   - type: textarea

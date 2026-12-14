@@ -5,7 +5,8 @@ const router = createRouter({
   routes: [
     {
       path: '/',
-      redirect: '/models',
+      // Chat is home; it links to Models when nothing is loaded yet.
+      redirect: '/chat',
     },
     {
       path: '/chat',

@@ -1,7 +1,7 @@
 //! Storage traits defining the interface for data persistence.
 
 use clowd_core::{
-    ChatSession, Chunk, ChunkId, Document, DocFilter, Job, JobFilter, Result, SessionId,
+    ChatSession, Chunk, ChunkId, DocFilter, Document, Job, JobFilter, Result, SessionId,
     SimilarityResult, StoredMessage,
 };
 

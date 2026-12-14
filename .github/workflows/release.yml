@@ -22,22 +22,27 @@ jobs:
           - os: ubuntu-22.04
             os-label: Linux x86_64
             target: x86_64-unknown-linux-gnu
-            bundle-args: ""
+            # Bundle the llama.cpp/ggml shared libraries into the deb/AppImage.
+            bundle-args: "--config tauri.bundle-linux.conf.json"
           - os: windows-latest
             os-label: Windows x86_64
             target: x86_64-pc-windows-msvc
             bundle-args: ""
     runs-on: ${{ matrix.os }}
     steps:
+      # mullama is a path dependency at ../mullama, and actions/checkout can't
+      # write outside the workspace, so check both repos out side by side.
       - uses: actions/checkout@v4
         with:
+          path: clowd
           fetch-depth: 0
 
       - name: Check out mullama (sibling dep)
         uses: actions/checkout@v4
         with:
-          repository: dipankarsarkar/mullama
-          path: ../mullama
+          repository: local-llm-net/mullama
+          path: mullama
+          submodules: recursive
           fetch-depth: 1
 
       - name: Install Rust
@@ -49,13 +54,14 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-${{ matrix.os }}
+          workspaces: clowd -> target
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: crates/clowd-ui/frontend/package-lock.json
+          cache-dependency-path: clowd/crates/clowd-ui/frontend/package-lock.json
 
       - name: Install Linux system deps
         if: matrix.os == 'ubuntu-22.04'
@@ -68,7 +74,7 @@ jobs:
             librsvg2-dev
 
       - name: Frontend deps
-        working-directory: crates/clowd-ui/frontend
+        working-directory: clowd/crates/clowd-ui/frontend
         run: npm ci
 
       - name: Build & bundle (tauri-action)
@@ -89,11 +95,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          projectPath: crates/clowd-ui
+          projectPath: clowd/crates/clowd-ui
           tagName: ${{ github.ref_name }}
           releaseName: "Clowd ${{ github.ref_name }}"
           releaseBody: |
-            See [CHANGELOG](https://github.com/clowd-app/clowd/blob/main/CHANGELOG.md) for full notes.
+            See [CHANGELOG](https://github.com/local-llm-net/clowd/blob/main/CHANGELOG.md) for full notes.
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') }}
           args: ${{ matrix.bundle-args }}

@@ -29,8 +29,9 @@ impl SqliteVecStorage {
 
     /// Create an in-memory vector storage (for testing).
     pub fn in_memory(dimension: usize) -> Result<Self> {
-        let conn = Connection::open_in_memory()
-            .map_err(|e| ClowdError::storage(format!("Failed to open in-memory database: {}", e)))?;
+        let conn = Connection::open_in_memory().map_err(|e| {
+            ClowdError::storage(format!("Failed to open in-memory database: {}", e))
+        })?;
         Ok(Self::new(conn, dimension))
     }
 
@@ -87,9 +88,10 @@ impl SqliteVecStorage {
 
     /// Convert bytes back to a float vector.
     fn bytes_to_vector(bytes: &[u8]) -> Vec<f32> {
-        bytes
-            .chunks_exact(4)
-            .map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap()))
+        let (chunks, _) = bytes.as_chunks::<4>();
+        chunks
+            .iter()
+            .map(|chunk| f32::from_le_bytes(*chunk))
             .collect()
     }
 
@@ -125,8 +127,9 @@ impl VectorStorage for SqliteVecStorage {
                 self.dimension
             );
 
-            conn.execute(&create_sql, [])
-                .map_err(|e| ClowdError::storage(format!("Failed to create vec_embeddings table: {}", e)))?;
+            conn.execute(&create_sql, []).map_err(|e| {
+                ClowdError::storage(format!("Failed to create vec_embeddings table: {}", e))
+            })?;
 
             info!(
                 "Using sqlite-vec for vector storage (dimension: {})",
@@ -141,7 +144,9 @@ impl VectorStorage for SqliteVecStorage {
                 )",
                 [],
             )
-            .map_err(|e| ClowdError::storage(format!("Failed to create embeddings table: {}", e)))?;
+            .map_err(|e| {
+                ClowdError::storage(format!("Failed to create embeddings table: {}", e))
+            })?;
 
             info!("Using fallback blob storage for vectors");
         }
@@ -174,10 +179,7 @@ impl VectorStorage for SqliteVecStorage {
 
         match result {
             Ok(_) => {
-                debug!(
-                    "Inserted embedding for chunk {} using sqlite-vec",
-                    chunk_id
-                );
+                debug!("Inserted embedding for chunk {} using sqlite-vec", chunk_id);
                 Ok(())
             }
             Err(_) => {
@@ -246,10 +248,7 @@ impl VectorStorage for SqliteVecStorage {
 
         match vec_result {
             Ok(results) => {
-                debug!(
-                    "sqlite-vec search returned {} results",
-                    results.len()
-                );
+                debug!("sqlite-vec search returned {} results", results.len());
                 Ok(results)
             }
             Err(e) => {
@@ -330,13 +329,14 @@ impl SqliteVecStorage {
             .collect();
 
         // Sort by score descending and take top results
-        results.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        results.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         results.truncate(limit);
 
-        debug!(
-            "Fallback search returned {} results",
-            results.len()
-        );
+        debug!("Fallback search returned {} results", results.len());
 
         Ok(results)
     }

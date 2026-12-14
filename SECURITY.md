@@ -11,7 +11,7 @@ We patch security issues on the latest `0.x` minor release.
 
 ## Reporting a vulnerability
 
-**Please don't open a public issue.** Email **security@clowd.app** with:
+**Please don't open a public issue.** Email **contact@local-llm.net** with:
 
 - A short description of the issue.
 - Steps to reproduce, or a proof-of-concept.

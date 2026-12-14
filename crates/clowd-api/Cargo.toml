@@ -19,6 +19,10 @@ tower-http.workspace = true
 chrono.workspace = true
 uuid.workspace = true
 futures = "0.3"
+# Bearer tokens: CSPRNG bytes, base64url, constant-time comparison.
+getrandom = "0.2"
+base64 = "0.22"
+subtle = "2.6"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

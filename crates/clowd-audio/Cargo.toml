@@ -3,6 +3,7 @@ name = "clowd-audio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+build = "build.rs"
 
 [dependencies]
 clowd-core.workspace = true
@@ -13,13 +14,15 @@ anyhow.workspace = true
 tracing.workspace = true
 mullama.workspace = true
 
-# Whisper (whisper.cpp Rust binding). Compile is slow on first build (~3 min)
-# because it builds the underlying C++ whisper.cpp library.
-whisper-rs = { version = "0.13", default-features = false }
+# Whisper: whisper.cpp is vendored in `whisper.cpp/` and built by build.rs
+# against mullama's ggml (no second ggml copy in the process); see build.rs.
 
-# Audio decode + resample for raw browser MediaRecorder blobs.
+# Audio decode + resample. The chat mic sends 16 kHz PCM WAV ("wav" is only
+# the container; the samples need the "pcm" codec).
 symphonia = { version = "0.5", default-features = false, features = [
     "wav",
+    "pcm",
+    "flac",
     "ogg",
     "vorbis",
     "mp3",
@@ -27,3 +30,6 @@ symphonia = { version = "0.5", default-features = false, features = [
     "aac",
 ] }
 rubato = "0.15"
+
+[build-dependencies]
+cc = "1"

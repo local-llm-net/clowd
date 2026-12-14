@@ -44,8 +44,7 @@ impl ToolRegistry {
     /// servers. Built-ins shadow MCP tools on name collision (built-ins are
     /// trusted code shipping with the app).
     pub fn list_tools(&self) -> Vec<ToolDefinition> {
-        let mut out: Vec<ToolDefinition> =
-            self.builtins.values().map(|t| t.definition()).collect();
+        let mut out: Vec<ToolDefinition> = self.builtins.values().map(|t| t.definition()).collect();
         for mcp_tool in self.mcp.available_tools() {
             if !self.builtins.contains_key(&mcp_tool.name) {
                 out.push(mcp_tool);
@@ -64,9 +63,9 @@ impl ToolRegistry {
         // Fall through to MCP.
         match self.mcp.call_tool(name, arguments).await {
             Ok(r) => Ok(r),
-            Err(ClowdError::Tool(msg)) if msg.starts_with("Tool not found") => {
-                Err(ClowdError::Tool(format!("Tool '{}' is not registered", name)))
-            }
+            Err(ClowdError::Tool(msg)) if msg.starts_with("Tool not found") => Err(
+                ClowdError::Tool(format!("Tool '{}' is not registered", name)),
+            ),
             Err(e) => Err(e),
         }
     }
@@ -89,9 +88,7 @@ impl ToolRegistry {
         for t in tools {
             out.push_str(&format!(
                 "- {}: {}\n  Args schema: {}\n",
-                t.name,
-                t.description,
-                t.parameters
+                t.name, t.description, t.parameters
             ));
         }
         Some(out)

@@ -248,7 +248,7 @@ impl SearchIndex {
             .map_err(|e| ClowdError::search(format!("Failed to parse query: {}", e)))?;
 
         let top_docs = searcher
-            .search(&query, &TopDocs::with_limit(limit))
+            .search(&query, &TopDocs::with_limit(limit).order_by_score())
             .map_err(|e| ClowdError::search(format!("Search failed: {}", e)))?;
 
         let mut results = Vec::new();
@@ -330,7 +330,7 @@ impl SearchIndex {
             .map_err(|e| ClowdError::search(format!("Failed to parse query: {}", e)))?;
 
         let top_docs = searcher
-            .search(&query, &TopDocs::with_limit(limit))
+            .search(&query, &TopDocs::with_limit(limit).order_by_score())
             .map_err(|e| ClowdError::search(format!("Chunk search failed: {}", e)))?;
 
         let mut results = Vec::new();
@@ -342,11 +342,7 @@ impl SearchIndex {
 
             // Only process chunk documents (they have chunk_id_field set)
             let chunk_id = match retrieved_doc.get_first(self.chunk_id_field) {
-                Some(v) => v
-                    .as_str()
-                    .unwrap_or("")
-                    .parse()
-                    .unwrap_or_default(),
+                Some(v) => v.as_str().unwrap_or("").parse().unwrap_or_default(),
                 None => continue, // Skip document-level entries
             };
 
@@ -521,7 +517,14 @@ mod tests {
             .unwrap();
 
         index
-            .index_chunk(&mut writer, doc_id, chunk_id, "Chunk content here", 0, "Test Doc")
+            .index_chunk(
+                &mut writer,
+                doc_id,
+                chunk_id,
+                "Chunk content here",
+                0,
+                "Test Doc",
+            )
             .unwrap();
 
         index.commit(&mut writer).unwrap();

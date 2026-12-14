@@ -37,10 +37,10 @@ impl SizeTier {
     /// Estimated RAM usage in bytes
     pub fn estimated_ram(&self) -> u64 {
         match self {
-            SizeTier::Tiny => 500 * 1024 * 1024,      // 500MB
-            SizeTier::Small => 1500 * 1024 * 1024,    // 1.5GB
-            SizeTier::Medium => 3 * 1024 * 1024 * 1024, // 3GB
-            SizeTier::Large => 6 * 1024 * 1024 * 1024,  // 6GB
+            SizeTier::Tiny => 500 * 1024 * 1024,         // 500MB
+            SizeTier::Small => 1500 * 1024 * 1024,       // 1.5GB
+            SizeTier::Medium => 3 * 1024 * 1024 * 1024,  // 3GB
+            SizeTier::Large => 6 * 1024 * 1024 * 1024,   // 6GB
             SizeTier::XLarge => 10 * 1024 * 1024 * 1024, // 10GB
         }
     }
@@ -100,16 +100,16 @@ pub fn get_catalog() -> Vec<CatalogModel> {
     vec![
         // === CHAT MODELS (smallest to largest) ===
 
-        // Default: Qwen3 0.6B - Fast, capable, good default
+        // Qwen3 0.6B - smallest, for very low-memory machines
         CatalogModel {
             ollama_name: "qwen3:0.6b".to_string(),
             display_name: "Qwen3 0.6B".to_string(),
-            description: "Fast and capable default model".to_string(),
+            description: "Smallest option for very low-memory machines".to_string(),
             params: "0.6B".to_string(),
             model_type: ModelType::Chat,
             size_tier: SizeTier::Tiny,
-            is_default: true,
-            tags: vec!["chat".into(), "fast".into(), "default".into()],
+            is_default: false,
+            tags: vec!["chat".into(), "fast".into()],
             capabilities: ModelCapabilities {
                 tools: false,
                 thinking: false,
@@ -118,7 +118,90 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: true,
             },
         },
-
+        // Qwen3.5 0.8B (Apache-2.0) - tiny current-generation model
+        CatalogModel {
+            ollama_name: "qwen3.5:0.8b".to_string(),
+            display_name: "Qwen3.5 0.8B".to_string(),
+            description: "Tiny and very fast; fine for simple questions (1.3 GB download)"
+                .to_string(),
+            params: "0.8B".to_string(),
+            model_type: ModelType::Chat,
+            size_tier: SizeTier::Tiny,
+            is_default: false,
+            tags: vec!["chat".into(), "fast".into(), "apache-2.0".into()],
+            capabilities: ModelCapabilities {
+                tools: true,
+                thinking: true,
+                vision: false,
+                coding: true,
+                multilingual: true,
+            },
+        },
+        // Qwen3.5 2B (Apache-2.0) - for 8 GB machines
+        CatalogModel {
+            ollama_name: "qwen3.5:2b".to_string(),
+            display_name: "Qwen3.5 2B".to_string(),
+            description: "Lighter on memory than 4B for 8 GB laptops (2.7 GB download)".to_string(),
+            params: "2B".to_string(),
+            model_type: ModelType::Chat,
+            size_tier: SizeTier::Small,
+            is_default: false,
+            tags: vec!["chat".into(), "apache-2.0".into()],
+            capabilities: ModelCapabilities {
+                tools: true,
+                thinking: true,
+                vision: false,
+                coding: true,
+                multilingual: true,
+            },
+        },
+        // Recommended default: Qwen3.5 4B (Apache-2.0, Feb 2026). Strongest
+        // permissively licensed model that runs comfortably on a CPU laptop:
+        // 2.65 GB weights (3.3 GB pull incl. the unused vision projector),
+        // ~3.5 GB RAM at 8K context (its hybrid attention
+        // keeps the KV cache tiny), ~10 tok/s on 8 laptop P-cores.
+        CatalogModel {
+            ollama_name: "qwen3.5:4b".to_string(),
+            display_name: "Qwen3.5 4B".to_string(),
+            description:
+                "Recommended: best quality for laptops, needs ~4 GB free RAM (3.3 GB download)"
+                    .to_string(),
+            params: "4B".to_string(),
+            model_type: ModelType::Chat,
+            size_tier: SizeTier::Medium,
+            is_default: true,
+            tags: vec![
+                "chat".into(),
+                "recommended".into(),
+                "default".into(),
+                "apache-2.0".into(),
+            ],
+            capabilities: ModelCapabilities {
+                tools: true,
+                thinking: true,
+                vision: false,
+                coding: true,
+                multilingual: true,
+            },
+        },
+        // Qwen3 4B Instruct 2507 (Apache-2.0) - pure attention alternative
+        CatalogModel {
+            ollama_name: "qwen3:4b-instruct".to_string(),
+            display_name: "Qwen3 4B Instruct 2507".to_string(),
+            description: "Proven 4B instruct model (2.5 GB download)".to_string(),
+            params: "4B".to_string(),
+            model_type: ModelType::Chat,
+            size_tier: SizeTier::Medium,
+            is_default: false,
+            tags: vec!["chat".into(), "instruct".into(), "apache-2.0".into()],
+            capabilities: ModelCapabilities {
+                tools: true,
+                thinking: false,
+                vision: false,
+                coding: true,
+                multilingual: true,
+            },
+        },
         // Llama 3.2 1B
         CatalogModel {
             ollama_name: "llama3.2:1b".to_string(),
@@ -137,7 +220,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: false,
             },
         },
-
         // Qwen3 1.7B
         CatalogModel {
             ollama_name: "qwen3:1.7b".to_string(),
@@ -156,7 +238,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: true,
             },
         },
-
         // Gemma 2 2B
         CatalogModel {
             ollama_name: "gemma2:2b".to_string(),
@@ -175,7 +256,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: false,
             },
         },
-
         // Llama 3.2 3B
         CatalogModel {
             ollama_name: "llama3.2:3b".to_string(),
@@ -185,7 +265,12 @@ pub fn get_catalog() -> Vec<CatalogModel> {
             model_type: ModelType::Chat,
             size_tier: SizeTier::Medium,
             is_default: false,
-            tags: vec!["chat".into(), "instruct".into(), "meta".into(), "tools".into()],
+            tags: vec![
+                "chat".into(),
+                "instruct".into(),
+                "meta".into(),
+                "tools".into(),
+            ],
             capabilities: ModelCapabilities {
                 tools: true,
                 thinking: false,
@@ -194,7 +279,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: false,
             },
         },
-
         // Phi-3 Mini 3.8B
         CatalogModel {
             ollama_name: "phi3:mini".to_string(),
@@ -213,7 +297,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: false,
             },
         },
-
         // Qwen3 4B
         CatalogModel {
             ollama_name: "qwen3:4b".to_string(),
@@ -232,7 +315,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: true,
             },
         },
-
         // Mistral 7B
         CatalogModel {
             ollama_name: "mistral:7b".to_string(),
@@ -251,7 +333,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: false,
             },
         },
-
         // Qwen 2.5 7B
         CatalogModel {
             ollama_name: "qwen2.5:7b".to_string(),
@@ -261,7 +342,12 @@ pub fn get_catalog() -> Vec<CatalogModel> {
             model_type: ModelType::Chat,
             size_tier: SizeTier::Large,
             is_default: false,
-            tags: vec!["chat".into(), "multilingual".into(), "tools".into(), "coding".into()],
+            tags: vec![
+                "chat".into(),
+                "multilingual".into(),
+                "tools".into(),
+                "coding".into(),
+            ],
             capabilities: ModelCapabilities {
                 tools: true,
                 thinking: false,
@@ -270,7 +356,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: true,
             },
         },
-
         // DeepSeek R1 7B (Reasoning)
         CatalogModel {
             ollama_name: "deepseek-r1:7b".to_string(),
@@ -280,7 +365,11 @@ pub fn get_catalog() -> Vec<CatalogModel> {
             model_type: ModelType::Chat,
             size_tier: SizeTier::Large,
             is_default: false,
-            tags: vec!["reasoning".into(), "thinking".into(), "chain-of-thought".into()],
+            tags: vec![
+                "reasoning".into(),
+                "thinking".into(),
+                "chain-of-thought".into(),
+            ],
             capabilities: ModelCapabilities {
                 tools: false,
                 thinking: true,
@@ -289,7 +378,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: false,
             },
         },
-
         // Gemma 2 9B
         CatalogModel {
             ollama_name: "gemma2:9b".to_string(),
@@ -308,7 +396,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: false,
             },
         },
-
         // === EMBEDDING MODELS ===
 
         // potion-base-8M (default embedder — Model2Vec static embeddings, CPU-only)
@@ -328,7 +415,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
             ],
             capabilities: Default::default(),
         },
-
         // === VISION MODELS ===
 
         // moondream2 (lightweight vision)
@@ -346,7 +432,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 ..Default::default()
             },
         },
-
         // LLaVA 7B
         CatalogModel {
             ollama_name: "llava:7b".to_string(),
@@ -362,7 +447,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 ..Default::default()
             },
         },
-
         // LLaVA-Llama3 8B
         CatalogModel {
             ollama_name: "llava-llama3:8b".to_string(),
@@ -378,7 +462,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 ..Default::default()
             },
         },
-
         // === CODING MODELS ===
         // Specialized models for code completion, generation, and understanding
 
@@ -390,14 +473,18 @@ pub fn get_catalog() -> Vec<CatalogModel> {
             params: "1.3B".to_string(),
             model_type: ModelType::Coding,
             size_tier: SizeTier::Small,
-            is_default: true,
-            tags: vec!["coding".into(), "completion".into(), "fast".into(), "default".into()],
+            is_default: false,
+            tags: vec![
+                "coding".into(),
+                "completion".into(),
+                "fast".into(),
+                "default".into(),
+            ],
             capabilities: ModelCapabilities {
                 coding: true,
                 ..Default::default()
             },
         },
-
         // Qwen2.5-Coder 1.5B
         CatalogModel {
             ollama_name: "qwen2.5-coder:1.5b".to_string(),
@@ -406,7 +493,7 @@ pub fn get_catalog() -> Vec<CatalogModel> {
             params: "1.5B".to_string(),
             model_type: ModelType::Coding,
             size_tier: SizeTier::Small,
-            is_default: false,
+            is_default: true,
             tags: vec!["coding".into(), "completion".into(), "multilingual".into()],
             capabilities: ModelCapabilities {
                 coding: true,
@@ -414,7 +501,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 ..Default::default()
             },
         },
-
         // StarCoder2 3B
         CatalogModel {
             ollama_name: "starcoder2:3b".to_string(),
@@ -430,7 +516,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 ..Default::default()
             },
         },
-
         // CodeLlama 7B
         CatalogModel {
             ollama_name: "codellama:7b".to_string(),
@@ -446,7 +531,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 ..Default::default()
             },
         },
-
         // DeepSeek Coder 6.7B
         CatalogModel {
             ollama_name: "deepseek-coder:6.7b".to_string(),
@@ -462,7 +546,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 ..Default::default()
             },
         },
-
         // StarCoder2 7B
         CatalogModel {
             ollama_name: "starcoder2:7b".to_string(),
@@ -478,7 +561,6 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 ..Default::default()
             },
         },
-
         // Qwen2.5-Coder 7B
         CatalogModel {
             ollama_name: "qwen2.5-coder:7b".to_string(),
@@ -566,15 +648,15 @@ mod tests {
     }
 
     #[test]
-    fn test_default_chat_is_qwen3_06b() {
+    fn test_default_chat_is_qwen35_4b() {
         let default = get_default_chat_model();
-        assert_eq!(default.ollama_name, "qwen3:0.6b");
+        assert_eq!(default.ollama_name, "qwen3.5:4b");
     }
 
     #[test]
-    fn test_default_coding_is_deepseek_coder() {
+    fn test_default_coding_is_qwen_coder() {
         let default = get_default_coding_model();
-        assert_eq!(default.ollama_name, "deepseek-coder:1.3b");
+        assert_eq!(default.ollama_name, "qwen2.5-coder:1.5b");
     }
 
     #[test]
@@ -598,6 +680,9 @@ mod tests {
         let model = get_default_chat_model();
         let budget_8gb = 8 * 1024 * 1024 * 1024u64;
 
-        assert_eq!(get_compatibility(&model, budget_8gb), CompatibilityTier::RunsWell);
+        assert_eq!(
+            get_compatibility(&model, budget_8gb),
+            CompatibilityTier::RunsWell
+        );
     }
 }

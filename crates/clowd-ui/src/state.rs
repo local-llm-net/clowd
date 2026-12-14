@@ -75,6 +75,8 @@ pub struct AppState {
     pub settings: Arc<RwLock<SettingsData>>,
     /// Aggregated tool registry (built-ins + MCP servers).
     pub tools: Arc<RwLock<ToolRegistry>>,
+    /// Remote access runtime (mDNS advertisement, tailscale serve status).
+    pub remote: crate::remote::SharedRemoteRuntime,
 }
 
 impl AppState {
@@ -91,17 +93,7 @@ impl AppState {
         data_dir: PathBuf,
         settings: SettingsData,
     ) -> Self {
-        let api_config = ApiServerConfig {
-            enabled: settings.api.api_enabled,
-            port: settings.api.api_port as u16,
-            host: settings.api.api_host.clone(),
-            api_key: if settings.api.auth_token.is_empty() {
-                None
-            } else {
-                Some(settings.api.auth_token.clone())
-            },
-            cors_origins: settings.api.cors_origins.clone(),
-        };
+        let api_config: ApiServerConfig = settings.api_config();
         Self {
             storage,
             engine,
@@ -120,6 +112,7 @@ impl AppState {
             stop_generation: Arc::new(RwLock::new(false)),
             settings: Arc::new(RwLock::new(settings)),
             tools: Arc::new(RwLock::new(ToolRegistry::new())),
+            remote: Default::default(),
         }
     }
 

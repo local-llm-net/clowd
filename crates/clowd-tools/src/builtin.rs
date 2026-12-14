@@ -25,7 +25,8 @@ impl Tool for Calculator {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "calculator".to_string(),
-            description: "Evaluate mathematical expressions (supports + - * / parentheses)".to_string(),
+            description: "Evaluate mathematical expressions (supports + - * / parentheses)"
+                .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -110,7 +111,9 @@ fn tokenize(s: &str) -> std::result::Result<Vec<Tok>, String> {
             while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
                 i += 1;
             }
-            let num: f64 = s[start..i].parse().map_err(|e: std::num::ParseFloatError| e.to_string())?;
+            let num: f64 = s[start..i]
+                .parse()
+                .map_err(|e: std::num::ParseFloatError| e.to_string())?;
             out.push(Tok::Num(num));
             continue;
         }
@@ -146,7 +149,11 @@ impl Parser {
         while let Some(Tok::Op(op @ ('+' | '-'))) = self.peek().cloned() {
             self.bump();
             let right = self.parse_term()?;
-            left = if op == '+' { left + right } else { left - right };
+            left = if op == '+' {
+                left + right
+            } else {
+                left - right
+            };
         }
         Ok(left)
     }
@@ -189,8 +196,7 @@ impl Parser {
 // Web search (DuckDuckGo HTML / Brave fallback)
 // ============================================================================
 
-const USER_AGENT: &str =
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 \
+const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 \
      (KHTML, like Gecko) Chrome/120.0 Safari/537.36 Clowd/0.2";
 
 /// Web search tool backed by DuckDuckGo HTML, with optional Brave API fallback.
@@ -221,7 +227,10 @@ impl WebSearchTool {
     }
 
     async fn search_brave(&self, query: &str, n: usize) -> anyhow::Result<Vec<SearchHit>> {
-        let key = self.brave_api_key.as_deref().ok_or_else(|| anyhow::anyhow!("no brave key"))?;
+        let key = self
+            .brave_api_key
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("no brave key"))?;
         let url = format!(
             "https://api.search.brave.com/res/v1/web/search?q={}&count={}",
             urlencoding::encode(query),
@@ -240,8 +249,16 @@ impl WebSearchTool {
         if let Some(results) = body.pointer("/web/results").and_then(|v| v.as_array()) {
             for r in results.iter().take(n) {
                 hits.push(SearchHit {
-                    title: r.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    url: r.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    title: r
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    url: r
+                        .get("url")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
                     snippet: r
                         .get("description")
                         .and_then(|v| v.as_str())
@@ -254,8 +271,18 @@ impl WebSearchTool {
     }
 
     async fn search_duckduckgo(&self, query: &str, n: usize) -> anyhow::Result<Vec<SearchHit>> {
-        let url = format!("https://html.duckduckgo.com/html/?q={}", urlencoding::encode(query));
-        let body = self.client.get(url).send().await?.error_for_status()?.text().await?;
+        let url = format!(
+            "https://html.duckduckgo.com/html/?q={}",
+            urlencoding::encode(query)
+        );
+        let body = self
+            .client
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
         let doc = scraper::Html::parse_document(&body);
         let result_sel = scraper::Selector::parse("div.result, div.web-result").unwrap();
         let title_sel = scraper::Selector::parse("a.result__a, h2 a").unwrap();
@@ -264,8 +291,13 @@ impl WebSearchTool {
         let mut hits = Vec::new();
         for node in doc.select(&result_sel).take(n) {
             let a = node.select(&title_sel).next();
-            let title = a.map(|n| n.text().collect::<String>().trim().to_string()).unwrap_or_default();
-            let href = a.and_then(|n| n.value().attr("href")).unwrap_or("").to_string();
+            let title = a
+                .map(|n| n.text().collect::<String>().trim().to_string())
+                .unwrap_or_default();
+            let href = a
+                .and_then(|n| n.value().attr("href"))
+                .unwrap_or("")
+                .to_string();
             let snippet = node
                 .select(&snippet_sel)
                 .next()
@@ -276,14 +308,20 @@ impl WebSearchTool {
             let url = if let Some(idx) = href.find("uddg=") {
                 let raw = &href[idx + 5..];
                 let end = raw.find('&').unwrap_or(raw.len());
-                urlencoding::decode(&raw[..end]).map(|c| c.to_string()).unwrap_or(href.clone())
+                urlencoding::decode(&raw[..end])
+                    .map(|c| c.to_string())
+                    .unwrap_or(href.clone())
             } else {
                 href
             };
             if title.is_empty() && url.is_empty() {
                 continue;
             }
-            hits.push(SearchHit { title, url, snippet });
+            hits.push(SearchHit {
+                title,
+                url,
+                snippet,
+            });
         }
         Ok(hits)
     }
@@ -360,7 +398,13 @@ impl Tool for WebSearchTool {
 
         let mut body = String::new();
         for (i, h) in hits.iter().enumerate() {
-            body.push_str(&format!("{}. {}\n   {}\n   {}\n\n", i + 1, h.title, h.url, h.snippet));
+            body.push_str(&format!(
+                "{}. {}\n   {}\n   {}\n\n",
+                i + 1,
+                h.title,
+                h.url,
+                h.snippet
+            ));
         }
         Ok(ToolResult {
             success: true,
@@ -411,7 +455,8 @@ impl Tool for FetchUrlTool {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "fetch_url".to_string(),
-            description: "Fetch the contents of a URL (HTML stripped to text, capped at 2MB).".to_string(),
+            description: "Fetch the contents of a URL (HTML stripped to text, capped at 2MB)."
+                .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -511,7 +556,9 @@ impl FileTools {
     pub fn pair(sandbox: PathBuf) -> (FileReadTool, FileWriteTool) {
         let _ = std::fs::create_dir_all(&sandbox);
         (
-            FileReadTool { sandbox: sandbox.clone() },
+            FileReadTool {
+                sandbox: sandbox.clone(),
+            },
             FileWriteTool { sandbox },
         )
     }
@@ -521,11 +568,17 @@ fn resolve_in_sandbox(sandbox: &Path, rel: &str) -> std::result::Result<PathBuf,
     let candidate = sandbox.join(rel);
     let canon = std::fs::canonicalize(&candidate).or_else(|_| {
         // For writes, the file may not exist yet — canonicalize the parent.
-        let parent = candidate.parent().ok_or_else(|| "Invalid path".to_string())?;
+        let parent = candidate
+            .parent()
+            .ok_or_else(|| "Invalid path".to_string())?;
         let parent_canon =
             std::fs::canonicalize(parent).map_err(|e| format!("Parent invalid: {}", e))?;
         Ok::<PathBuf, String>(
-            parent_canon.join(candidate.file_name().ok_or_else(|| "Invalid path".to_string())?),
+            parent_canon.join(
+                candidate
+                    .file_name()
+                    .ok_or_else(|| "Invalid path".to_string())?,
+            ),
         )
     })?;
     let sandbox_canon = std::fs::canonicalize(sandbox).map_err(|e| e.to_string())?;
@@ -564,9 +617,17 @@ impl Tool for FileReadTool {
     async fn call(&self, arguments: serde_json::Value) -> Result<ToolResult> {
         let path = arguments.get("path").and_then(|v| v.as_str()).unwrap_or("");
         match resolve_in_sandbox(&self.sandbox, path) {
-            Err(e) => Ok(ToolResult { success: false, content: String::new(), error: Some(e) }),
+            Err(e) => Ok(ToolResult {
+                success: false,
+                content: String::new(),
+                error: Some(e),
+            }),
             Ok(p) => match tokio::fs::read_to_string(&p).await {
-                Ok(text) => Ok(ToolResult { success: true, content: text, error: None }),
+                Ok(text) => Ok(ToolResult {
+                    success: true,
+                    content: text,
+                    error: None,
+                }),
                 Err(e) => Ok(ToolResult {
                     success: false,
                     content: String::new(),
@@ -609,9 +670,16 @@ impl Tool for FileWriteTool {
 
     async fn call(&self, arguments: serde_json::Value) -> Result<ToolResult> {
         let path = arguments.get("path").and_then(|v| v.as_str()).unwrap_or("");
-        let content = arguments.get("content").and_then(|v| v.as_str()).unwrap_or("");
+        let content = arguments
+            .get("content")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
         match resolve_in_sandbox(&self.sandbox, path) {
-            Err(e) => Ok(ToolResult { success: false, content: String::new(), error: Some(e) }),
+            Err(e) => Ok(ToolResult {
+                success: false,
+                content: String::new(),
+                error: Some(e),
+            }),
             Ok(p) => {
                 if let Some(parent) = p.parent() {
                     let _ = tokio::fs::create_dir_all(parent).await;
@@ -651,7 +719,10 @@ mod tests {
     #[tokio::test]
     async fn test_calculator_tool() {
         let calc = Calculator::new();
-        let result = calc.call(json!({ "expression": "(2 + 3) * 4" })).await.unwrap();
+        let result = calc
+            .call(json!({ "expression": "(2 + 3) * 4" }))
+            .await
+            .unwrap();
         assert!(result.success);
         assert_eq!(result.content, "20");
     }
