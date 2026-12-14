@@ -20,8 +20,10 @@ pub struct ChunkingConfig {
 impl Default for ChunkingConfig {
     fn default() -> Self {
         Self {
-            chunk_size: 512,
-            chunk_overlap: 50,
+            // ~250 tokens: big enough to carry context, small enough that
+            // five retrieved chunks fit an 8K window next to the chat.
+            chunk_size: 1000,
+            chunk_overlap: 150,
             separators: vec![
                 "\n\n".to_string(), // Paragraph breaks
                 "\n".to_string(),   // Line breaks
@@ -44,11 +46,11 @@ impl ChunkingConfig {
             chunk_size: 1000,
             chunk_overlap: 100,
             separators: vec![
-                "\n\n".to_string(),   // Function/class breaks
-                "\n".to_string(),     // Line breaks
-                "}\n".to_string(),    // Block ends
-                ";\n".to_string(),    // Statement ends
-                " ".to_string(),      // Words
+                "\n\n".to_string(), // Function/class breaks
+                "\n".to_string(),   // Line breaks
+                "}\n".to_string(),  // Block ends
+                ";\n".to_string(),  // Statement ends
+                " ".to_string(),    // Words
             ],
             min_chunk_size: 100,
         }
@@ -86,11 +88,7 @@ impl ChunkingConfig {
 ///
 /// Uses recursive character text splitting to create overlapping chunks
 /// that respect natural text boundaries.
-pub fn chunk_text(
-    document_id: DocumentId,
-    text: &str,
-    config: &ChunkingConfig,
-) -> Vec<Chunk> {
+pub fn chunk_text(document_id: DocumentId, text: &str, config: &ChunkingConfig) -> Vec<Chunk> {
     let text = text.trim();
     if text.is_empty() {
         return vec![];
@@ -174,7 +172,7 @@ fn create_chunks_with_overlap(
     for text in split_texts {
         if current.is_empty() {
             current = text.clone();
-        } else if current.len() + text.len() + 1 <= config.chunk_size {
+        } else if current.len() + text.len() < config.chunk_size {
             // Merge small chunks
             current.push(' ');
             current.push_str(text);
@@ -288,7 +286,8 @@ mod tests {
             ..Default::default()
         };
 
-        let text = "First sentence here. Second sentence here. Third sentence here. Fourth sentence.";
+        let text =
+            "First sentence here. Second sentence here. Third sentence here. Fourth sentence.";
 
         let chunks = chunk_text(doc_id, text, &config);
 

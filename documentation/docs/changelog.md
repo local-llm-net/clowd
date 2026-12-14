@@ -1,6 +1,6 @@
 # Changelog
 
-The full changelog lives in the repo at [CHANGELOG.md](https://github.com/clowd-app/clowd/blob/main/CHANGELOG.md). The most recent release is summarized below.
+The full changelog lives in the repo at [CHANGELOG.md](https://github.com/local-llm-net/clowd/blob/main/CHANGELOG.md). The most recent release is summarized below.
 
 ## 0.2.0 — 2026-05-19
 

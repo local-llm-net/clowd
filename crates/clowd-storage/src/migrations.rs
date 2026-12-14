@@ -20,7 +20,10 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     .map_err(|e| ClowdError::storage(format!("Failed to create migrations table: {}", e)))?;
 
     let current_version = get_current_version(conn)?;
-    info!("Current schema version: {}", current_version);
+    info!(
+        "Current schema version: {} (latest: {})",
+        current_version, CURRENT_VERSION
+    );
 
     if current_version < 1 {
         migrate_v1(conn)?;
@@ -34,11 +37,7 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
 
 fn get_current_version(conn: &Connection) -> Result<i32> {
     let version: Option<i32> = conn
-        .query_row(
-            "SELECT MAX(version) FROM migrations",
-            [],
-            |row| row.get(0),
-        )
+        .query_row("SELECT MAX(version) FROM migrations", [], |row| row.get(0))
         .map_err(|e| ClowdError::storage(format!("Failed to get schema version: {}", e)))?;
 
     Ok(version.unwrap_or(0))

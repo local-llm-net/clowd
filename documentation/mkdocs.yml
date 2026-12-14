@@ -1,14 +1,13 @@
 site_name: Clowd
 site_description: CPU-first desktop runtime for local small language models.
-site_url: https://clowd.app
-repo_url: https://github.com/clowd-app/clowd
-repo_name: clowd-app/clowd
+site_url: https://docs.local-llm.net/clowd/
+repo_url: https://github.com/local-llm-net/clowd
+repo_name: local-llm-net/clowd
 edit_uri: edit/main/documentation/docs/
 copyright: Copyright &copy; 2026 Neul Labs &middot; MIT
 
 theme:
   name: material
-  custom_dir: overrides
   language: en
   font:
     text: Inter
@@ -47,7 +46,7 @@ theme:
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/clowd-app/clowd
+      link: https://github.com/local-llm-net/clowd
     - icon: fontawesome/brands/discord
       link: https://discord.gg/clowd
   generator: false
@@ -108,6 +107,7 @@ nav:
       - Using with Cursor: guides/using-with-cursor.md
       - Using with Continue: guides/using-with-continue.md
       - Custom MCP server: guides/custom-mcp-server.md
+      - Remote access & mobile companion (beta): guides/remote-access.md
       - Keyboard shortcuts: guides/keyboard-shortcuts.md
   - Reference:
       - Settings: reference/settings.md

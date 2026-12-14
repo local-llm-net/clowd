@@ -56,9 +56,7 @@ pub fn get_live_stats() -> LiveStats {
 
     // Get disk info
     let disks = sysinfo::Disks::new_with_refreshed_list();
-    let storage_free: u64 = disks.iter()
-        .map(|d| d.available_space())
-        .sum();
+    let storage_free: u64 = disks.iter().map(|d| d.available_space()).sum();
 
     LiveStats {
         cpu_usage: format!("{}%", sys.global_cpu_usage() as u32),

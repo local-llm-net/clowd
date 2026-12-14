@@ -6,7 +6,7 @@ import { useCodingStore } from '@/stores/coding'
 import { useSettingsStore } from '@/stores/settings'
 import { useDocumentsStore } from '@/stores/documents'
 import { useToastStore } from '@/stores/toast'
-import { open } from '@tauri-apps/plugin-dialog'
+import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -42,7 +42,7 @@ const commands: Command[] = [
   // Actions
   { id: 'act-new-chat', label: 'New Conversation', category: 'Actions', icon: 'M12 4v16m8-8H4', action: () => { router.push('/chat'); chatStore.createSession() } },
   { id: 'act-add-doc', label: 'Add Document', category: 'Actions', icon: 'M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', action: async () => {
-    const selected = await open({ multiple: false, filters: [{ name: 'Documents', extensions: ['pdf', 'txt', 'md', 'docx', 'doc', 'html', 'htm'] }] })
+    const selected = await openFileDialog({ multiple: false, filters: [{ name: 'Documents', extensions: ['pdf', 'txt', 'md', 'docx', 'doc', 'html', 'htm'] }] })
     if (selected) {
       router.push('/documents')
       try {

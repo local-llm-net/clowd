@@ -10,6 +10,7 @@ members = [
     "crates/clowd-tools",
     "crates/clowd-api",
     "crates/clowd-scripting",
+    "crates/clowd-remote",
     "crates/clowd-ui",
 ]
 
@@ -18,8 +19,8 @@ version = "0.2.0"
 edition = "2021"
 license = "MIT"
 authors = ["Clowd Contributors"]
-repository = "https://github.com/clowd-app/clowd"
-homepage = "https://clowd.app"
+repository = "https://github.com/local-llm-net/clowd"
+homepage = "https://clowd.local-llm.net"
 description = "CPU-first desktop runtime for local small language models"
 
 [workspace.dependencies]
@@ -55,12 +56,15 @@ duckdb = { version = "1.0", features = ["bundled"] }
 mullama = { path = "../mullama", features = ["async", "tokio-runtime", "daemon"] }
 
 # Search
-tantivy = "0.22"
+tantivy = "0.27"
 
-# UI - Tauri
-tauri = { version = "2", features = ["devtools", "tray-icon"] }
+# UI - Tauri. Keep the minor versions in lockstep with the @tauri-apps/*
+# npm packages in crates/clowd-ui/frontend/package.json: `cargo tauri build`
+# refuses to bundle when they drift apart.
+tauri = { version = "2.13", features = ["devtools", "tray-icon"] }
 tauri-build = { version = "2", features = [] }
-tauri-plugin-notification = "2"
+tauri-plugin-notification = "2.8"
+tauri-plugin-dialog = "2.9"
 async-stream = "0.3"
 tokio-stream = "0.1"
 
@@ -78,3 +82,4 @@ clowd-audio = { path = "crates/clowd-audio" }
 clowd-tools = { path = "crates/clowd-tools" }
 clowd-api = { path = "crates/clowd-api" }
 clowd-scripting = { path = "crates/clowd-scripting" }
+clowd-remote = { path = "crates/clowd-remote" }

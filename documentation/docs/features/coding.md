@@ -6,7 +6,7 @@ The **Coding** tab turns Clowd into a local OpenAI-compatible backend you can po
 
 In the **Coding → API Server** tab:
 
-1. Set a port (default `11434` — matches Ollama).
+1. Set a port (default `11435`, next to Ollama's 11434).
 2. (Optional) Set a **Bearer token** if you want auth.
 3. Click **Start**.
 
@@ -61,7 +61,7 @@ The Coding tab includes one-click copy snippets for Cursor, Continue, VS Code, a
 ## Quick test
 
 ```bash
-curl -N http://localhost:11434/v1/chat/completions \
+curl -N http://localhost:11435/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "clowd",

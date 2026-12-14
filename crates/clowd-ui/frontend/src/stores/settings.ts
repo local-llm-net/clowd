@@ -66,6 +66,18 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
+  /**
+   * Remote access commands apply immediately; fold the server's view of the
+   * remote settings and token into both the form and its saved copy so they
+   * don't show up as unsaved changes (other unsaved edits are kept).
+   */
+  function syncRemote(remote: SettingsData['remote'], token: string) {
+    for (const target of [data.value, originalData.value]) {
+      target.remote = { ...remote }
+      target.api.authToken = token
+    }
+  }
+
   function discardChanges() {
     data.value = JSON.parse(JSON.stringify(originalData.value))
   }
@@ -140,6 +152,7 @@ export const useSettingsStore = defineStore('settings', () => {
     saveSettings,
     resetSettings,
     discardChanges,
+    syncRemote,
     updateInference,
     updateModels,
     updateChunking,

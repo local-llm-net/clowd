@@ -71,9 +71,8 @@ impl DocumentFormat {
             "application/pdf" => Self::Pdf,
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Self::Docx,
             "application/rtf" | "text/rtf" => Self::Rtf,
-            "image/png" | "image/jpeg" | "image/tiff" | "image/bmp" | "image/webp" | "image/gif" => {
-                Self::Image
-            }
+            "image/png" | "image/jpeg" | "image/tiff" | "image/bmp" | "image/webp"
+            | "image/gif" => Self::Image,
             _ => Self::Unknown,
         }
     }
@@ -321,15 +320,14 @@ fn convert_pdf_with_options(bytes: &[u8], options: &ConversionOptions) -> Result
         if options.enable_ocr && options.ocr_fallback_for_pdf {
             debug!("PDF appears to be image-based, attempting OCR");
             // Try built-in OCR first, then fall back to Tesseract
-            let ocr_result = crate::ocr::ocr_pdf(bytes)
-                .or_else(|e| {
-                    if is_tesseract_available() {
-                        warn!("Built-in PDF OCR failed, trying Tesseract: {}", e);
-                        ocr_pdf_bytes_tesseract(bytes, &options.ocr_language)
-                    } else {
-                        Err(e)
-                    }
-                });
+            let ocr_result = crate::ocr::ocr_pdf(bytes).or_else(|e| {
+                if is_tesseract_available() {
+                    warn!("Built-in PDF OCR failed, trying Tesseract: {}", e);
+                    ocr_pdf_bytes_tesseract(bytes, &options.ocr_language)
+                } else {
+                    Err(e)
+                }
+            });
 
             match ocr_result {
                 Ok(ocr_text) => {
@@ -493,7 +491,8 @@ fn ocr_image_bytes_tesseract(bytes: &[u8], language: &str) -> Result<String> {
     // Clean up input file
     let _ = std::fs::remove_file(&input_path);
 
-    let output = result.map_err(|e| ClowdError::conversion(format!("Failed to run tesseract: {}", e)))?;
+    let output =
+        result.map_err(|e| ClowdError::conversion(format!("Failed to run tesseract: {}", e)))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -553,7 +552,8 @@ fn ocr_pdf_bytes_tesseract(bytes: &[u8], language: &str) -> Result<String> {
     // Clean up PDF
     let _ = std::fs::remove_file(&pdf_path);
 
-    pdftoppm_output.map_err(|e| ClowdError::conversion(format!("Failed to run pdftoppm: {}", e)))?;
+    pdftoppm_output
+        .map_err(|e| ClowdError::conversion(format!("Failed to run pdftoppm: {}", e)))?;
 
     // Find all generated page images and OCR them
     let mut all_text = String::new();
@@ -570,7 +570,7 @@ fn ocr_pdf_bytes_tesseract(bytes: &[u8], language: &str) -> Result<String> {
             .collect();
 
         // Sort by filename to maintain page order
-        page_files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+        page_files.sort_by_key(|a| a.file_name());
 
         for (page_num, entry) in page_files.iter().enumerate() {
             let img_path = entry.path();
@@ -714,11 +714,9 @@ fn extract_text_from_docx_xml(xml: &str) -> String {
                     }
                 }
             }
-            Ok(quick_xml::events::Event::Text(e)) => {
-                if in_text {
-                    if let Ok(t) = e.unescape() {
-                        text.push_str(&t);
-                    }
+            Ok(quick_xml::events::Event::Text(e)) if in_text => {
+                if let Ok(t) = e.unescape() {
+                    text.push_str(&t);
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
@@ -743,24 +741,18 @@ fn extract_docx_title(xml: &str) -> Option<String> {
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(quick_xml::events::Event::Start(ref e)) => {
-                if e.local_name().as_ref() == b"title" {
-                    in_title = true;
+            Ok(quick_xml::events::Event::Start(ref e)) if e.local_name().as_ref() == b"title" => {
+                in_title = true;
+            }
+            Ok(quick_xml::events::Event::End(ref e)) if e.local_name().as_ref() == b"title" => {
+                in_title = false;
+                if !title.is_empty() {
+                    return Some(title);
                 }
             }
-            Ok(quick_xml::events::Event::End(ref e)) => {
-                if e.local_name().as_ref() == b"title" {
-                    in_title = false;
-                    if !title.is_empty() {
-                        return Some(title);
-                    }
-                }
-            }
-            Ok(quick_xml::events::Event::Text(e)) => {
-                if in_title {
-                    if let Ok(t) = e.unescape() {
-                        title.push_str(&t);
-                    }
+            Ok(quick_xml::events::Event::Text(e)) if in_title => {
+                if let Ok(t) = e.unescape() {
+                    title.push_str(&t);
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
@@ -907,8 +899,8 @@ fn count_words(text: &str) -> u32 {
 /// Get list of all supported file extensions.
 pub fn supported_extensions() -> Vec<&'static str> {
     vec![
-        "txt", "text", "md", "markdown", "html", "htm", "xhtml", "pdf", "docx", "rtf",
-        "png", "jpg", "jpeg", "tiff", "tif", "bmp", "webp", "gif",
+        "txt", "text", "md", "markdown", "html", "htm", "xhtml", "pdf", "docx", "rtf", "png",
+        "jpg", "jpeg", "tiff", "tif", "bmp", "webp", "gif",
     ]
 }
 
@@ -928,13 +920,25 @@ mod tests {
 
     #[test]
     fn test_format_detection_extension() {
-        assert_eq!(DocumentFormat::from_extension("txt"), DocumentFormat::PlainText);
-        assert_eq!(DocumentFormat::from_extension("TXT"), DocumentFormat::PlainText);
-        assert_eq!(DocumentFormat::from_extension("md"), DocumentFormat::Markdown);
+        assert_eq!(
+            DocumentFormat::from_extension("txt"),
+            DocumentFormat::PlainText
+        );
+        assert_eq!(
+            DocumentFormat::from_extension("TXT"),
+            DocumentFormat::PlainText
+        );
+        assert_eq!(
+            DocumentFormat::from_extension("md"),
+            DocumentFormat::Markdown
+        );
         assert_eq!(DocumentFormat::from_extension("html"), DocumentFormat::Html);
         assert_eq!(DocumentFormat::from_extension("pdf"), DocumentFormat::Pdf);
         assert_eq!(DocumentFormat::from_extension("docx"), DocumentFormat::Docx);
-        assert_eq!(DocumentFormat::from_extension("xyz"), DocumentFormat::Unknown);
+        assert_eq!(
+            DocumentFormat::from_extension("xyz"),
+            DocumentFormat::Unknown
+        );
     }
 
     #[test]
@@ -948,7 +952,9 @@ mod tests {
             DocumentFormat::Pdf
         );
         assert_eq!(
-            DocumentFormat::from_mime("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            DocumentFormat::from_mime(
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            ),
             DocumentFormat::Docx
         );
     }
@@ -970,7 +976,8 @@ mod tests {
 
     #[test]
     fn test_html_conversion() {
-        let html = r#"<html><head><title>Test Page</title></head><body><p>Hello world!</p></body></html>"#;
+        let html =
+            r#"<html><head><title>Test Page</title></head><body><p>Hello world!</p></body></html>"#;
         let result = convert_bytes(html.as_bytes(), DocumentFormat::Html).unwrap();
         assert!(result.text.contains("Hello world"));
         assert_eq!(result.title, Some("Test Page".to_string()));
@@ -1023,17 +1030,35 @@ mod tests {
     fn test_image_format_detection() {
         assert_eq!(DocumentFormat::from_extension("png"), DocumentFormat::Image);
         assert_eq!(DocumentFormat::from_extension("jpg"), DocumentFormat::Image);
-        assert_eq!(DocumentFormat::from_extension("JPEG"), DocumentFormat::Image);
-        assert_eq!(DocumentFormat::from_extension("tiff"), DocumentFormat::Image);
+        assert_eq!(
+            DocumentFormat::from_extension("JPEG"),
+            DocumentFormat::Image
+        );
+        assert_eq!(
+            DocumentFormat::from_extension("tiff"),
+            DocumentFormat::Image
+        );
         assert_eq!(DocumentFormat::from_extension("bmp"), DocumentFormat::Image);
-        assert_eq!(DocumentFormat::from_extension("webp"), DocumentFormat::Image);
+        assert_eq!(
+            DocumentFormat::from_extension("webp"),
+            DocumentFormat::Image
+        );
     }
 
     #[test]
     fn test_image_mime_detection() {
-        assert_eq!(DocumentFormat::from_mime("image/png"), DocumentFormat::Image);
-        assert_eq!(DocumentFormat::from_mime("image/jpeg"), DocumentFormat::Image);
-        assert_eq!(DocumentFormat::from_mime("image/tiff"), DocumentFormat::Image);
+        assert_eq!(
+            DocumentFormat::from_mime("image/png"),
+            DocumentFormat::Image
+        );
+        assert_eq!(
+            DocumentFormat::from_mime("image/jpeg"),
+            DocumentFormat::Image
+        );
+        assert_eq!(
+            DocumentFormat::from_mime("image/tiff"),
+            DocumentFormat::Image
+        );
     }
 
     #[test]

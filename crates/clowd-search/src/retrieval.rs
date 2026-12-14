@@ -148,7 +148,8 @@ impl HybridRetriever {
         // Process keyword results
         if self.config.keyword_weight > 0.0 {
             for (rank, result) in keyword_results.iter().enumerate() {
-                let rrf_score = self.config.keyword_weight / (self.config.rrf_k + rank as f32 + 1.0);
+                let rrf_score =
+                    self.config.keyword_weight / (self.config.rrf_k + rank as f32 + 1.0);
 
                 let entry = scores.entry(result.chunk_id).or_insert_with(|| MergeState {
                     chunk_id: result.chunk_id,
@@ -265,9 +266,8 @@ impl HybridRetriever {
             })
             .collect();
 
-        let chunk_lookup = |chunk_id: ChunkId| -> Option<ChunkMetadata> {
-            metadata_map.get(&chunk_id).cloned()
-        };
+        let chunk_lookup =
+            |chunk_id: ChunkId| -> Option<ChunkMetadata> { metadata_map.get(&chunk_id).cloned() };
 
         self.merge_results(keyword_results, semantic_results, chunk_lookup)
     }
@@ -298,11 +298,7 @@ pub struct ChunkMetadata {
 mod tests {
     use super::*;
 
-    fn make_keyword_result(
-        chunk_id: ChunkId,
-        doc_id: DocumentId,
-        score: f32,
-    ) -> ChunkSearchResult {
+    fn make_keyword_result(chunk_id: ChunkId, doc_id: DocumentId, score: f32) -> ChunkSearchResult {
         ChunkSearchResult {
             chunk_id,
             document_id: doc_id,
@@ -463,26 +459,21 @@ mod tests {
         let chunk_id = uuid::Uuid::new_v4();
 
         // Only keyword results
-        let results = retriever.merge_results_simple(
-            vec![make_keyword_result(chunk_id, doc_id, 5.0)],
-            vec![],
-        );
+        let results = retriever
+            .merge_results_simple(vec![make_keyword_result(chunk_id, doc_id, 5.0)], vec![]);
         assert_eq!(results.len(), 1);
 
         // Only semantic results (needs lookup function)
         let retriever2 = HybridRetriever::new(HybridConfig::semantic_only());
-        let results = retriever2.merge_results(
-            vec![],
-            vec![make_semantic_result(chunk_id, 0.95)],
-            |_| {
+        let results =
+            retriever2.merge_results(vec![], vec![make_semantic_result(chunk_id, 0.95)], |_| {
                 Some(ChunkMetadata {
                     document_id: doc_id,
                     title: "Test".to_string(),
                     chunk_text: "Test text".to_string(),
                     chunk_position: 0,
                 })
-            },
-        );
+            });
         assert_eq!(results.len(), 1);
     }
 }

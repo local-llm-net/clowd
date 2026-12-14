@@ -8,9 +8,11 @@ The **Models** tab shows recommended chat and embedding models with a **Compatib
 
 Models in the default catalog:
 
-- **Chat** — Llama 3.2 3B, Qwen 2.5 1.5B, Phi 3.5 Mini
-- **Embedding** — Snowflake Arctic Embed XS (22M, 384 dims; default), Nomic Embed v1.5
-- **Audio** — Whisper Small
+- **Chat** — **Qwen3.5 4B** (recommended: Apache-2.0, 2.7 GB download, ~4 GB RAM, ~10 tok/s on 8 laptop P-cores), Qwen3.5 2B and 0.8B for smaller machines, Qwen3 4B Instruct 2507, plus Llama, Gemma, Phi, Mistral and DeepSeek variants
+- **Embedding** — Potion Base 8M (Model2Vec, 256 dims, ~30 MB; default, downloaded on first launch)
+- **Audio** — Whisper base.en (148 MB; **Settings → Models → Voice input → Download**)
+
+Catalog models are pulled from the Ollama registry into mullama's shared cache (`~/.cache/mullama/ollama` on Linux) and appear under **Local Models** next to the GGUFs in `~/.clowd/models/`.
 
 You can also drop any GGUF file into `~/.clowd/models/` and Clowd will pick it up.
 
@@ -26,7 +28,7 @@ Use the **Active model** indicator in the header to see what's hot. **Unload** f
 
 ## Defaults
 
-Set a default chat + embedding model in the **Models → Defaults** panel. They auto-load on startup if **Auto-load on startup** is on.
+The chat model you load last is reloaded at the next start (**Settings → Models → Reload last model at startup**, on by default). Unloading a model clears it.
 
 ## Adding custom models
 

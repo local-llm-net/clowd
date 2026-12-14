@@ -35,16 +35,12 @@ fn search_impl(query: &str, num_results: usize) -> Dynamic {
     debug!("Web search: '{}' (max {} results)", query, num_results);
 
     let query = query.to_string();
-    let result = Handle::current().block_on(async move {
-        duckduckgo_search(&query, num_results).await
-    });
+    let result =
+        Handle::current().block_on(async move { duckduckgo_search(&query, num_results).await });
 
     match result {
         Ok(results) => {
-            let arr: Vec<Dynamic> = results
-                .into_iter()
-                .map(search_result_to_dynamic)
-                .collect();
+            let arr: Vec<Dynamic> = results.into_iter().map(search_result_to_dynamic).collect();
             Dynamic::from_array(arr)
         }
         Err(e) => {
@@ -91,9 +87,9 @@ mod tests {
 
     #[test]
     fn test_calculate_float() {
-        let result = calculate_impl("3.14 * 2.0");
+        let result = calculate_impl("1.25 * 2.0");
         let value = result.as_float().unwrap();
-        assert!((value - 6.28).abs() < 0.001);
+        assert!((value - 2.5).abs() < 0.001);
     }
 
     #[test]

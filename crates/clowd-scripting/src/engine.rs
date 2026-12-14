@@ -39,9 +39,11 @@ pub struct ScriptResult {
 pub struct ScriptingEngine {
     /// The Rhai engine instance (wrapped in Arc<Mutex> for thread-safe access).
     rhai: Arc<Mutex<Engine>>,
-    /// Inference engine for LLM calls.
+    /// Inference engine for LLM calls (the registered Rhai functions hold clones).
+    #[allow(dead_code)]
     inference: Arc<RwLock<InferenceEngine>>,
-    /// LLM generation settings.
+    /// LLM generation settings (shared with the registered Rhai functions).
+    #[allow(dead_code)]
     llm_settings: Arc<RwLock<LlmSettings>>,
     /// Chat context.
     context: Arc<RwLock<ScriptContext>>,
@@ -79,7 +81,10 @@ impl ScriptingEngine {
             .join("clowd")
             .join(SCRIPTS_DIR);
 
-        info!("ScriptingEngine initialized, scripts dir: {:?}", scripts_dir);
+        info!(
+            "ScriptingEngine initialized, scripts dir: {:?}",
+            scripts_dir
+        );
 
         Self {
             rhai: Arc::new(Mutex::new(rhai)),
@@ -101,7 +106,11 @@ impl ScriptingEngine {
         let mut ctx = self.context.write().await;
         ctx.messages = messages;
         ctx.session_title = session_title;
-        debug!("Context updated: {} messages, title: {}", ctx.messages.len(), ctx.session_title);
+        debug!(
+            "Context updated: {} messages, title: {}",
+            ctx.messages.len(),
+            ctx.session_title
+        );
     }
 
     /// Add a message to the context.
@@ -218,7 +227,7 @@ impl ScriptingEngine {
 
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
-            if path.extension().map_or(false, |ext| ext == "rhai") {
+            if path.extension().is_some_and(|ext| ext == "rhai") {
                 if let Some(name) = path.file_stem() {
                     scripts.push(name.to_string_lossy().to_string());
                 }

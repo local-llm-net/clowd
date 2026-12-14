@@ -38,8 +38,8 @@ Open **Settings → Retrieval**:
 
 And **Settings → Chunking**:
 
-- **Chunk size** — tokens per chunk (default 512).
-- **Chunk overlap** — overlap between adjacent chunks (default 50).
+- **Chunk size** — characters per chunk (default 1000, about 250 tokens).
+- **Chunk overlap** — characters shared by adjacent chunks (default 150).
 - **Min chunk size** — discard chunks smaller than this (default 100).
 
 Re-ingest documents to apply changes.

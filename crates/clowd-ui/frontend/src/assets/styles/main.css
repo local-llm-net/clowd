@@ -3,6 +3,40 @@
 @tailwind utilities;
 
 @layer base {
+  /* Light theme (default when the OS is light and theme = "system") */
+  :root {
+    --c-bg-primary: 255 255 255;
+    --c-bg-secondary: 247 247 248;
+    --c-bg-tertiary: 233 233 237;
+    --c-text-primary: 24 24 27;
+    --c-text-secondary: 82 82 91;
+    --c-accent: 37 99 235;
+    --c-accent-hover: 29 78 216;
+    --c-border: 226 226 230;
+    /* foreground tint for subtle overlays (borders, zebra rows) */
+    --c-overlay: 0 0 0;
+    --c-inline-code: 190 50 80;
+    --text-primary: rgb(var(--c-text-primary));
+    --text-secondary: rgb(var(--c-text-secondary));
+    --accent: rgb(var(--c-accent));
+    color-scheme: light;
+  }
+
+  /* Dark theme */
+  :root.dark {
+    --c-bg-primary: 15 15 15;
+    --c-bg-secondary: 23 23 23;
+    --c-bg-tertiary: 38 38 38;
+    --c-text-primary: 250 250 250;
+    --c-text-secondary: 161 161 170;
+    --c-accent: 59 130 246;
+    --c-accent-hover: 37 99 235;
+    --c-border: 39 39 42;
+    --c-overlay: 255 255 255;
+    --c-inline-code: 224 168 168;
+    color-scheme: dark;
+  }
+
   html {
     @apply antialiased;
   }

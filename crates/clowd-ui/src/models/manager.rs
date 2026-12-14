@@ -81,10 +81,7 @@ impl ModelManager {
         #[cfg(target_os = "macos")]
         {
             use std::process::Command;
-            if let Ok(output) = Command::new("sysctl")
-                .args(["-n", "hw.memsize"])
-                .output()
-            {
+            if let Ok(output) = Command::new("sysctl").args(["-n", "hw.memsize"]).output() {
                 if let Ok(s) = String::from_utf8(output.stdout) {
                     if let Ok(bytes) = s.trim().parse::<u64>() {
                         return bytes;
@@ -199,7 +196,11 @@ impl ModelManager {
     /// Get models to evict to make room for a new model
     ///
     /// Returns models in order they should be evicted (lowest priority first)
-    pub fn get_eviction_candidates(&self, needed_size: u64, requesting_type: ModelType) -> Vec<ModelType> {
+    pub fn get_eviction_candidates(
+        &self,
+        needed_size: u64,
+        requesting_type: ModelType,
+    ) -> Vec<ModelType> {
         if self.can_load(needed_size) {
             return vec![];
         }
@@ -283,7 +284,7 @@ mod tests {
     #[test]
     fn test_can_load() {
         let manager = ModelManager::with_budget(4 * 1024 * 1024 * 1024); // 4GB
-        assert!(manager.can_load(1 * 1024 * 1024 * 1024)); // 1GB
+        assert!(manager.can_load(1024 * 1024 * 1024)); // 1GB
         assert!(!manager.can_load(5 * 1024 * 1024 * 1024)); // 5GB
     }
 
@@ -319,10 +320,8 @@ mod tests {
         );
 
         // Try to load chat model that needs eviction
-        let candidates = manager.get_eviction_candidates(
-            SizeTier::Small.estimated_ram(),
-            ModelType::Chat,
-        );
+        let candidates =
+            manager.get_eviction_candidates(SizeTier::Small.estimated_ram(), ModelType::Chat);
 
         // Should evict vision (lower priority than chat)
         assert!(candidates.contains(&ModelType::Vision));

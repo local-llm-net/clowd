@@ -271,7 +271,12 @@ pub struct StoredMessage {
 }
 
 impl StoredMessage {
-    pub fn new(session_id: SessionId, role: impl Into<String>, content: impl Into<String>, position: i32) -> Self {
+    pub fn new(
+        session_id: SessionId,
+        role: impl Into<String>,
+        content: impl Into<String>,
+        position: i32,
+    ) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
             session_id,

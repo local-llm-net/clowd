@@ -1,7 +1,7 @@
 //! Analytics traits.
 
-use clowd_core::Result;
 use chrono::{DateTime, Utc};
+use clowd_core::Result;
 use serde::{Deserialize, Serialize};
 
 /// A metric event to record.

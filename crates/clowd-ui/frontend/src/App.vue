@@ -1,12 +1,41 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useSystemStore } from '@/stores/system'
+import { useSettingsStore } from '@/stores/settings'
+import { useAppStore } from '@/stores/app'
+import { useModelsStore } from '@/stores/models'
+import { useToastStore } from '@/stores/toast'
 import Sidebar from '@/components/layout/Sidebar.vue'
 import ToastContainer from '@/components/ui/ToastContainer.vue'
 import CommandPalette from '@/components/ui/CommandPalette.vue'
 
 const systemStore = useSystemStore()
+const settingsStore = useSettingsStore()
+const appStore = useAppStore()
+const modelsStore = useModelsStore()
+const toastStore = useToastStore()
 const showCommandPalette = ref(false)
+const unlisten: UnlistenFn[] = []
+
+// Theme: "system" follows the OS (live), "light"/"dark" force it.
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
+function applyTheme() {
+  const theme = settingsStore.data.appearance.theme || 'system'
+  const dark = theme === 'dark' || (theme === 'system' && darkQuery.matches)
+  document.documentElement.classList.toggle('dark', dark)
+  localStorage.setItem('clowd-theme', theme)
+}
+watch(() => settingsStore.data.appearance.theme, applyTheme)
+darkQuery.addEventListener('change', applyTheme)
+
+// The backend reloads the last model in the background at startup.
+async function syncLoadedModel() {
+  const name = await invoke<string | null>('get_loaded_model').catch(() => null)
+  appStore.setModelLoaded(!!name, name ?? undefined)
+  if (name) await modelsStore.loadModels()
+}
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.altKey && e.key === 'k') {
@@ -19,13 +48,27 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', handleKeydown)
+  unlisten.push(
+    await listen<string>('model:loading', () => appStore.setStatus('Loading last model...')),
+    await listen<string>('model:loaded', async (e) => {
+      await syncLoadedModel()
+      appStore.setStatus('Ready')
+      toastStore.success(`${e.payload} loaded`)
+    }),
+    await listen<string>('model:load-failed', () => appStore.setStatus('Ready')),
+  )
+  await settingsStore.loadSettings()
+  applyTheme()
+  await syncLoadedModel()
   await systemStore.loadSystemInfo()
   systemStore.startStatsPolling()
-  window.addEventListener('keydown', handleKeydown)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
+  darkQuery.removeEventListener('change', applyTheme)
+  unlisten.forEach((u) => u())
 })
 </script>
 

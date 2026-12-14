@@ -2,7 +2,7 @@
 
 When the API server is started (Coding → API Server → Start), Clowd serves OpenAI-, Anthropic-, and Ollama-compatible endpoints on `http://<host>:<port>`.
 
-Base URL examples: `http://localhost:11434`, `http://localhost:11434/v1` (OpenAI).
+Base URL examples: `http://localhost:11435`, `http://localhost:11435/v1` (OpenAI).
 
 ## Authentication
 
@@ -12,7 +12,13 @@ If `authToken` is set in Settings, requests to protected paths must include:
 Authorization: Bearer <token>
 ```
 
-`/health` and `/` are always open.
+`/health` and `/` are always open. A missing or wrong token on any other path returns `401`:
+
+```json
+{"error": {"message": "Invalid or missing bearer token", "type": "authentication_error", "code": "invalid_api_key"}}
+```
+
+Tokens are compared in constant time. **Remote access** (Settings → Remote access, beta) always uses a token; see [Remote access & mobile companion](../guides/remote-access.md).
 
 ## OpenAI-compatible
 
@@ -118,8 +124,8 @@ Returns Anthropic's `Message` shape with `content: [{"type":"text","text":"…"}
 ## Health
 
 ```bash
-curl http://localhost:11434/health
-# {"status":"ok","service":"clowd-api"}
+curl http://localhost:11435/health
+# {"status":"ok","kind":"clowd","service":"clowd-api","version":"0.2.0","model_loaded":true}
 ```
 
 ## Errors
