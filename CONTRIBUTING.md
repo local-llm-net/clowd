@@ -75,6 +75,10 @@ cd crates/clowd-ui/frontend && npm run typecheck && npm run build
 - [ ] You added a note to `CHANGELOG.md` under `## [Unreleased]`.
 - [ ] PR title follows the commit-message convention.
 
+## Security
+
+Please don't report security vulnerabilities in a public issue. Use this repository's **Security** tab and choose **Report a vulnerability**, so the report stays private until a fix is ready. [SECURITY.md](./SECURITY.md) covers scope and response times.
+
 ## Where to ask
 
 If anything is unclear, **open a discussion**. We'd rather answer questions than have anyone get stuck.
