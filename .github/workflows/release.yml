@@ -75,20 +75,33 @@ jobs:
         working-directory: crates/clowd-ui/frontend
         run: npm ci
 
-      # Build only: no tagName/releaseId, so tauri-action does not touch
-      # releases and this job needs no write permission.
-      - name: Build & bundle (tauri-action)
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+      # Tauri treats an empty APPLE_CERTIFICATE as "sign with this" and fails,
+      # so only export the signing variables whose secrets are actually set.
+      # With none set the app is ad-hoc signed (README "Unsigned builds").
+      - name: Apple signing environment (only if secrets are set)
+        if: runner.os == 'macOS'
+        shell: bash
         env:
-          # Code signing. Every value is optional: with no secrets set the
-          # macOS app is ad-hoc signed and the Windows installers are unsigned
-          # (README "Unsigned builds"). Windows signing is not wired up yet.
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_PASSWORD; do
+            if [ -n "${!v}" ]; then
+              echo "::add-mask::${!v}"
+              { echo "$v<<__EOF__"; echo "${!v}"; echo "__EOF__"; } >> "$GITHUB_ENV"
+              echo "$v set"
+            fi
+          done
+
+      # Build only: no tagName/releaseId, so tauri-action does not touch
+      # releases and this job needs no write permission.
+      - name: Build & bundle (tauri-action)
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         with:
           projectPath: crates/clowd-ui
           args: ${{ matrix.bundle-args }}
