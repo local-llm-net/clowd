@@ -1,17 +1,27 @@
 # Install
 
-Clowd ships as a signed native installer for macOS, Windows, and Linux.
+Clowd ships as a native installer for macOS, Windows, and Linux. The installers are not code-signed yet; see the first-launch notes below.
 
 ## Download
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| macOS 12+ | [`Clowd_<version>_universal.dmg`](https://github.com/local-llm-net/clowd/releases/latest) | Apple Silicon + Intel, notarized |
-| Windows 10/11 | [`Clowd_<version>_x64-setup.msi`](https://github.com/local-llm-net/clowd/releases/latest) | x86_64, signed |
+| macOS 10.15+ (Apple Silicon) | [`Clowd_<version>_aarch64.dmg`](https://github.com/local-llm-net/clowd/releases/latest) | not notarized |
+| macOS 10.15+ (Intel) | [`Clowd_<version>_x64.dmg`](https://github.com/local-llm-net/clowd/releases/latest) | not notarized |
+| Windows 10/11 | [`Clowd_<version>_x64_en-US.msi`](https://github.com/local-llm-net/clowd/releases/latest) or `Clowd_<version>_x64-setup.exe` | x86_64, unsigned |
 | Linux (Debian/Ubuntu) | [`Clowd_<version>_amd64.deb`](https://github.com/local-llm-net/clowd/releases/latest) | x86_64 |
 | Linux (universal) | [`Clowd_<version>_amd64.AppImage`](https://github.com/local-llm-net/clowd/releases/latest) | x86_64 |
 
 The latest release is also at [github.com/local-llm-net/clowd/releases/latest](https://github.com/local-llm-net/clowd/releases/latest).
+
+### Verify the download
+
+Each release has a `SHA256SUMS.txt` and a SLSA build-provenance attestation:
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+gh attestation verify Clowd_<version>_amd64.deb -R local-llm-net/clowd
+```
 
 ## macOS
 
@@ -19,12 +29,12 @@ The latest release is also at [github.com/local-llm-net/clowd/releases/latest](h
 2. Drag **Clowd** into **Applications**.
 3. Eject the disk image and launch Clowd from the Applications folder.
 
-First launch may take a few seconds while macOS verifies the notarization.
+The app is not notarized yet, so Gatekeeper blocks the first launch ("Clowd can't be opened" or "is damaged"). Right-click Clowd in Applications → **Open** → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Clowd.app`. You only need to do this once.
 
 ## Windows
 
 1. Double-click the `.msi` installer.
-2. Click **Install** when prompted (the installer is signed).
+2. The installer is not signed yet, so SmartScreen shows "Windows protected your PC": click **More info** → **Run anyway**, then **Install**.
 3. Launch Clowd from the Start menu.
 
 ## Linux
@@ -52,8 +62,7 @@ You need **Rust 1.78+**, **Node 20+**, and (on Linux) the WebKit GTK system libs
 # Linux deps
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
 
-# Clone the mullama dep next to clowd
-git clone https://github.com/local-llm-net/mullama.git
+# mullama is a pinned git dependency; cargo fetches it
 git clone https://github.com/local-llm-net/clowd.git
 cd clowd
 

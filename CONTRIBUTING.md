@@ -21,7 +21,7 @@ By participating you agree to abide by the [Code of Conduct](./CODE_OF_CONDUCT.m
   ```bash
   sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
   ```
-- **`mullama`** checked out next to `clowd` (Cargo.toml expects `../mullama`).
+- **CMake** and a C/C++ compiler (llama.cpp and whisper.cpp build from source). mullama is a git dependency pinned in `Cargo.toml`; no separate checkout is needed.
 
 ## Setup
 
