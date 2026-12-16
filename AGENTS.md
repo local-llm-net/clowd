@@ -8,7 +8,7 @@ clowd is a CPU-first desktop AI assistant: a Tauri 2 app with a Rust core and a 
 
 ## Setup
 
-- mullama is a **path dependency**: clone it next to this repository (`../mullama`, with `git clone --recursive`), as the root `Cargo.toml` expects.
+- mullama is a **git dependency pinned to a commit** in the root `Cargo.toml`; cargo fetches it. To work against a local mullama checkout, use the `[patch]` snippet in the comment above that line (do not commit it).
 - Rust 1.92+ (the Tauri dependencies need it), Node 20.19+ or 22.12+, CMake and a C/C++ compiler (llama.cpp and whisper.cpp build from source).
 - Linux packages used by CI: `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`, plus `libssl-dev pkg-config`.
 
@@ -17,7 +17,7 @@ clowd is a CPU-first desktop AI assistant: a Tauri 2 app with a Rust core and a 
 Rust (Ubuntu 22.04, macOS, Windows):
 
 ```bash
-cargo fmt --check          # no --all: that would also reach ../mullama
+cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --no-fail-fast
 ```
@@ -67,7 +67,7 @@ Run the app locally with `cd crates/clowd-ui && cargo tauri dev` after `npm ci` 
 
 - `.github/workflows/release.yml`, signing settings and `tauri.conf.json` bundle and updater settings: release changes are decided by the maintainers.
 - `Cargo.lock` and `package-lock.json`, except as the result of a dependency change you were asked to make.
-- Anything under `../mullama`: changes there go to the mullama repository.
+- mullama itself: changes go to the mullama repository; bump the pinned `rev` here afterwards.
 - Security problems: don't describe them in a public issue or PR. Use the repository's **Security** tab and choose **Report a vulnerability**.
 
 ## Picking work

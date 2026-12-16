@@ -1,70 +1,68 @@
 name: Release
 
+# Tag push (v*): build the desktop installers on every platform, then one job
+# writes SHA256SUMS.txt, attests SLSA build provenance and publishes the
+# GitHub release.
+# workflow_dispatch: build only (dry run); installers are kept as workflow
+# artifacts for 7 days and nothing is released.
+
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
-    name: Build ${{ matrix.os-label }}
+    name: Build ${{ matrix.label }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            os-label: macOS (Universal)
-            target: universal-apple-darwin
-            bundle-args: "--target universal-apple-darwin"
+          - os: macos-15
+            label: macOS arm64
+            artifact: macos-arm64
+            bundle-args: "--bundles dmg"
+          - os: macos-15-intel
+            label: macOS x64
+            artifact: macos-x64
+            bundle-args: "--bundles dmg"
           - os: ubuntu-22.04
-            os-label: Linux x86_64
-            target: x86_64-unknown-linux-gnu
+            label: Linux x86_64
+            artifact: linux-x64
             # Bundle the llama.cpp/ggml shared libraries into the deb/AppImage.
-            bundle-args: "--config tauri.bundle-linux.conf.json"
+            bundle-args: "--bundles appimage,deb --config tauri.bundle-linux.conf.json"
           - os: windows-latest
-            os-label: Windows x86_64
-            target: x86_64-pc-windows-msvc
-            bundle-args: ""
+            label: Windows x86_64
+            artifact: windows-x64
+            bundle-args: "--bundles msi,nsis"
     runs-on: ${{ matrix.os }}
     steps:
-      # mullama is a path dependency at ../mullama, and actions/checkout can't
-      # write outside the workspace, so check both repos out side by side.
-      - uses: actions/checkout@v4
-        with:
-          path: clowd
-          fetch-depth: 0
-
-      - name: Check out mullama (sibling dep)
-        uses: actions/checkout@v4
-        with:
-          repository: local-llm-net/mullama
-          path: mullama
-          submodules: recursive
-          fetch-depth: 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-${{ matrix.os }}
-          workspaces: clowd -> target
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: clowd/crates/clowd-ui/frontend/package-lock.json
+          cache-dependency-path: crates/clowd-ui/frontend/package-lock.json
 
       - name: Install Linux system deps
-        if: matrix.os == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -74,45 +72,109 @@ jobs:
             librsvg2-dev
 
       - name: Frontend deps
-        working-directory: clowd/crates/clowd-ui/frontend
+        working-directory: crates/clowd-ui/frontend
         run: npm ci
 
-      - name: Build & bundle (tauri-action)
-        uses: tauri-apps/tauri-action@v0
+      # Tauri treats an empty APPLE_CERTIFICATE as "sign with this" and fails,
+      # so only export the signing variables whose secrets are actually set.
+      # With none set the app is ad-hoc signed (README "Unsigned builds").
+      - name: Apple signing environment (only if secrets are set)
+        if: runner.os == 'macOS'
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # macOS signing + notarization (omit if secrets unset; action falls back to ad-hoc)
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          # Windows code signing
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          # Updater signing
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_PASSWORD; do
+            if [ -n "${!v}" ]; then
+              echo "::add-mask::${!v}"
+              { echo "$v<<__EOF__"; echo "${!v}"; echo "__EOF__"; } >> "$GITHUB_ENV"
+              echo "$v set"
+            fi
+          done
+
+      # Build only: no tagName/releaseId, so tauri-action does not touch
+      # releases and this job needs no write permission.
+      - name: Build & bundle (tauri-action)
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         with:
-          projectPath: clowd/crates/clowd-ui
-          tagName: ${{ github.ref_name }}
-          releaseName: "Clowd ${{ github.ref_name }}"
-          releaseBody: |
-            See [CHANGELOG](https://github.com/local-llm-net/clowd/blob/main/CHANGELOG.md) for full notes.
-          releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') }}
+          projectPath: crates/clowd-ui
           args: ${{ matrix.bundle-args }}
 
-  publish:
-    name: Publish release
-    needs: build
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Promote draft to published
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Collect installers
+        shell: bash
         run: |
-          gh release edit "${GITHUB_REF_NAME}" --draft=false || true
+          set -euo pipefail
+          mkdir -p dist
+          find target/release/bundle -maxdepth 2 -type f \
+            \( -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' \) \
+            -exec cp {} dist/ \;
+          ls -la dist
+          test -n "$(ls dist)"
+
+      - name: Upload installers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installers-${{ matrix.artifact }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Checksums, provenance and GitHub release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write      # create the release and upload assets
+      id-token: write      # sign the provenance attestation
+      attestations: write  # store the attestation
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Download installers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-checksums: dist/SHA256SUMS.txt
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          PRERELEASE=""
+          if [[ "$TAG" == *-* ]]; then PRERELEASE="--prerelease"; fi
+          cat > notes.md <<'NOTES'
+          See the [CHANGELOG](https://github.com/local-llm-net/clowd/blob/main/CHANGELOG.md) for what changed.
+
+          **Downloads:** `.dmg` for macOS (Apple Silicon: `aarch64`, Intel: `x64`), `.msi` or `-setup.exe` for Windows, `.AppImage` or `.deb` for Linux.
+
+          **Verify a download:** `sha256sum -c SHA256SUMS.txt --ignore-missing` and `gh attestation verify <file> -R local-llm-net/clowd`.
+
+          **Unsigned builds:** unless noted otherwise, the installers are not code-signed. macOS: right-click the app → Open (or `xattr -dr com.apple.quarantine /Applications/Clowd.app`). Windows SmartScreen: More info → Run anyway.
+          NOTES
+          gh release create "$TAG" dist/* \
+            --title "Clowd $TAG" \
+            --notes-file notes.md \
+            --verify-tag \
+            $PRERELEASE

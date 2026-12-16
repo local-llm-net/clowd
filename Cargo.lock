@@ -4884,6 +4884,7 @@ dependencies = [
 [[package]]
 name = "mullama"
 version = "0.5.1"
+source = "git+https://github.com/local-llm-net/mullama?rev=d3f475f6651b5cb75cc6ca41841667be7594b4e3#d3f475f6651b5cb75cc6ca41841667be7594b4e3"
 dependencies = [
  "axum",
  "base64 0.22.1",

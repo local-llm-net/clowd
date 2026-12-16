@@ -3,14 +3,6 @@
   "productName": "Clowd",
   "version": "0.2.0",
   "identifier": "com.clowd.app",
-  "plugins": {
-    "updater": {
-      "endpoints": [
-        "https://github.com/local-llm-net/clowd/releases/latest/download/latest.json"
-      ],
-      "pubkey": ""
-    }
-  },
   "build": {
     "frontendDist": "frontend/dist",
     "devUrl": "http://localhost:5173",

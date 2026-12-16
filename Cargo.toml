@@ -52,10 +52,13 @@ rusqlite = { version = "0.31", features = ["bundled", "load_extension"] }
 duckdb = { version = "1.0", features = ["bundled", "json"] }
 
 # Inference
-# TODO: switch to crates.io once mullama republishes with `configs/**/*` in
-# `[package].include` (the 0.3.0 .crate omits configs/models.toml that
-# daemon/registry.rs reads via include_str!). Tracking on the mullama side.
-mullama = { path = "../mullama", features = ["async", "tokio-runtime", "daemon"] }
+# Pinned to an exact mullama commit so builds are reproducible and need no
+# sibling checkout. Switch to a crates.io version once mullama >= 0.5.1 is
+# published there (local-llm-net/mullama#22). To build against a local
+# mullama checkout instead, add this locally (do not commit it):
+#   [patch."https://github.com/local-llm-net/mullama"]
+#   mullama = { path = "../mullama" }
+mullama = { git = "https://github.com/local-llm-net/mullama", rev = "d3f475f6651b5cb75cc6ca41841667be7594b4e3", features = ["async", "tokio-runtime", "daemon"] }
 
 # Search
 tantivy = "0.27"

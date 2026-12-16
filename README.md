@@ -54,25 +54,40 @@ _Real screenshots of the Linux build (Qwen3.5 4B on a laptop CPU), taken under X
 
 ## Install
 
-Installers are built by the [release workflow](./.github/workflows/release.yml) for every `v*` tag and attached to [GitHub Releases](https://github.com/local-llm-net/clowd/releases). No release has been published yet, so for now [build from source](#build-from-source).
+### Download
 
-| Platform | Release artifacts | Notes |
+Get the installer for your platform from the **[latest GitHub release](https://github.com/local-llm-net/clowd/releases/latest)**. Every `v*` tag is built by the [release workflow](./.github/workflows/release.yml); if the page is empty, the first release has not been tagged yet and you can [build from source](#build-from-source).
+
+| Platform | File | Notes |
 | --- | --- | --- |
-| macOS 10.15+ | `.dmg` / `.app` | Universal binary (Apple Silicon + Intel) |
-| Windows 10/11 | `.msi` / NSIS `-setup.exe` | x86_64 |
-| Linux | `.AppImage` / `.deb` | x86_64 |
+| macOS 10.15+, Apple Silicon | `Clowd_<version>_aarch64.dmg` | open the .dmg, drag Clowd to Applications |
+| macOS 10.15+, Intel | `Clowd_<version>_x64.dmg` | |
+| Windows 10/11 | `Clowd_<version>_x64_en-US.msi` or `Clowd_<version>_x64-setup.exe` | x86_64 |
+| Linux (Debian/Ubuntu) | `Clowd_<version>_amd64.deb` | `sudo apt install ./Clowd_*.deb` |
+| Linux (any distro) | `Clowd_<version>_amd64.AppImage` | `chmod +x` and run |
+
+**Verify the download.** Each release has a `SHA256SUMS.txt` and a signed SLSA build-provenance attestation:
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+gh attestation verify Clowd_<version>_amd64.deb -R local-llm-net/clowd
+```
+
+**Unsigned builds.** The installers are not code-signed yet, so the OS warns on first launch:
+
+- macOS (Gatekeeper, "Clowd can't be opened" / "is damaged"): right-click Clowd in Applications → **Open** → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Clowd.app`.
+- Windows (SmartScreen, "Windows protected your PC"): **More info** → **Run anyway**.
 
 ### Build from source
 
 Requirements to run: a 64-bit CPU with AVX2 (any x86-64 laptop from the last ~10 years; Apple Silicon on macOS), and about 4 GB of free RAM for the recommended model (8 GB machines: pick Qwen3.5 2B or 0.8B). No GPU needed.
 
-Requirements to build: a recent stable **Rust** toolchain (1.92+, required by the Tauri dependencies), **Node 20.19+** (or 22.12+), **CMake** and a C/C++ compiler (llama.cpp and whisper.cpp are compiled from source), the [Tauri CLI](https://v2.tauri.app/reference/cli/) (`cargo install tauri-cli --version "^2"`), and on Linux the WebKitGTK libraries. Clowd depends on [mullama](https://github.com/local-llm-net/mullama) as a path dependency, so clone it next to this repo:
+Requirements to build: a recent stable **Rust** toolchain (1.92+, required by the Tauri dependencies), **Node 20.19+** (or 22.12+), **CMake** and a C/C++ compiler (llama.cpp and whisper.cpp are compiled from source), the [Tauri CLI](https://v2.tauri.app/reference/cli/) (`cargo install tauri-cli --version "^2"`), and on Linux the WebKitGTK libraries. [mullama](https://github.com/local-llm-net/mullama) is a git dependency pinned to a commit in `Cargo.toml`, so cargo fetches it; no separate clone is needed.
 
 ```bash
 # Linux only
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
 
-git clone https://github.com/local-llm-net/mullama.git
 git clone https://github.com/local-llm-net/clowd.git
 cd clowd/crates/clowd-ui
 (cd frontend && npm ci)
