@@ -6,7 +6,7 @@
 
 ### Run local LLMs on your laptop. Privately. Fast. Beautifully.
 
-**[Website](https://clowd.local-llm.net)** · **[Docs](https://docs.local-llm.net/clowd/)** · **[GitHub](https://github.com/local-llm-net/clowd)** · **[Releases](https://github.com/local-llm-net/clowd/releases)**
+**[Docs](https://github.com/local-llm-net/clowd/tree/main/documentation/docs)** · **[GitHub](https://github.com/local-llm-net/clowd)** · **[Releases](https://github.com/local-llm-net/clowd/releases)** · [local-llm.net](https://www.local-llm.net) (project site and hosted docs coming soon)
 
 [![Build](https://img.shields.io/github/actions/workflow/status/local-llm-net/clowd/ci.yml?branch=main&label=build&logo=github)](https://github.com/local-llm-net/clowd/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/local-llm-net/clowd?logo=github&label=release)](https://github.com/local-llm-net/clowd/releases/latest)
@@ -51,6 +51,10 @@ Clowd is a CPU-first desktop runtime for **small language models**. It runs enti
 </p>
 
 _Real screenshots of the Linux build (Qwen3.5 4B on a laptop CPU), taken under Xvfb._
+
+## How Clowd compares
+
+Clowd is in the same space as [LM Studio](https://lmstudio.ai), [Jan](https://jan.ai) and [GPT4All](https://www.nomic.ai/gpt4all): a desktop app that downloads and runs local models. Those projects are mature and ship installers today; Clowd has no release yet. Clowd's focus is CPU-first small models (Qwen3.5 0.8B to 4B), document RAG with citations, MCP tools, Whisper voice input, and one local API server that speaks the OpenAI, Anthropic and Ollama formats. It is MIT-licensed and built on [mullama](https://github.com/local-llm-net/mullama) (llama.cpp).
 
 ## Install
 
@@ -150,7 +154,7 @@ Local-network traffic is plain HTTP, so use it on networks you trust; Tailscale 
 
 ## Documentation
 
-Hosted docs: **[docs.local-llm.net/clowd](https://docs.local-llm.net/clowd/)** (built from [`documentation/`](./documentation) with MkDocs).
+Docs: **[`documentation/docs`](./documentation/docs)** (MkDocs sources; the hosted site at docs.local-llm.net is coming soon).
 
 - [Getting started](./documentation/docs/getting-started/install.md)
 - [Features](./documentation/docs/features/chat.md) — chat, models, RAG, coding, tools, voice
@@ -202,19 +206,36 @@ Pull requests and issues welcome. Start with [CONTRIBUTING.md](./CONTRIBUTING.md
 
 [MIT](LICENSE) — © 2026 Neul Labs.
 
+## Which local-llm.net project should I use?
+
+| If you want to... | Use |
+|---|---|
+| Run local models today: a production server and in-process bindings, backed by llama.cpp | [mullama](https://github.com/local-llm-net/mullama) |
+| Run many model architectures in pure Rust | [unillm](https://github.com/local-llm-net/unillm) |
+| Understand GPU serving, with every inference step an inspectable micro-op | [rullur](https://github.com/local-llm-net/rullur) |
+| Measure honestly: evaluation methodology and AOT-compiled deployment bundles | [smid](https://github.com/local-llm-net/smid) |
+| Run GGUF models from .NET | [llmdot](https://github.com/local-llm-net/llmdot) |
+| Run models on-device in a Flutter / mobile app | [llamafu](https://github.com/local-llm-net/llamafu) |
+| Use a desktop app to chat with local models and your documents | [clowd](https://github.com/local-llm-net/clowd) |
+| Explore an experiment: LLM inference in a bare-metal unikernel | [cllm](https://github.com/local-llm-net/cllm) |
+| Learn how LLMs work by building one | [zigllm](https://github.com/local-llm-net/zigllm) |
+
 ---
 
-### Part of [local-llm.net](https://www.local-llm.net)
+## Part of the local-llm.net stack
 
-Open-source runtimes for running LLMs on your own hardware:
+**[local-llm.net](https://www.local-llm.net)** builds open-source LLM inference for every language and every device — *LLM inference, everywhere.* This project is one of nine:
 
-- [**mullama**](https://github.com/local-llm-net/mullama) — local LLM server + library, 6 native language bindings (clowd's inference engine)
-- [**unillm**](https://github.com/local-llm-net/unillm) — modular Rust inference runtime with a pluggable model architecture
-- [**rullur**](https://github.com/local-llm-net/rullur) — transparent inference engine, inspectable micro-ops
-- [**smid**](https://github.com/local-llm-net/smid) — compile a known LLM deployment into an immutable .smid bundle
-- [**llmdot**](https://github.com/local-llm-net/llmdot) — local GGUF inference for .NET
-- [**llamafu**](https://github.com/local-llm-net/llamafu) — on-device LLMs for Flutter
-- [**cllm**](https://github.com/local-llm-net/cllm) — bare-metal C unikernel
-- [**zigllm**](https://github.com/local-llm-net/zigllm) — learn LLMs by building one in Zig
+| Project | Language | What it does |
+|---|---|---|
+| [mullama](https://github.com/local-llm-net/mullama) | Python · Node · Go · PHP · Rust · C | Local LLM runtime & server, drop-in Ollama alternative |
+| [unillm](https://github.com/local-llm-net/unillm) | Rust | Modular pure-Rust inference runtime, 47 architectures implemented (LLaMA validated with real weights) |
+| [llamafu](https://github.com/local-llm-net/llamafu) | Dart / Flutter | On-device inference for mobile apps |
+| [llmdot](https://github.com/local-llm-net/llmdot) | C# / .NET | Local GGUF inference for the .NET ecosystem |
+| [cllm](https://github.com/local-llm-net/cllm) | C | Bare-metal unikernel — boots and serves HTTP; linking inference in is in progress |
+| [zigllm](https://github.com/local-llm-net/zigllm) | Zig | Learn LLMs by building one, from tensors to text |
+| clowd **(this project)** | Rust / Tauri | CPU-first desktop AI assistant with document RAG and MCP tools |
+| [rullur](https://github.com/local-llm-net/rullur) | Rust | Transparent inference engine, every step an inspectable micro-op |
+| [smid](https://github.com/local-llm-net/smid) | Rust | Compile a known LLM deployment into an immutable .smid bundle |
 
-🌐 [clowd.local-llm.net](https://clowd.local-llm.net) · Guides, tool directory and calculators: [local-llm.net](https://www.local-llm.net)
+[www.local-llm.net](https://www.local-llm.net) · docs.local-llm.net (coming soon) · [github.com/local-llm-net](https://github.com/local-llm-net)
