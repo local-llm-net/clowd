@@ -1,0 +1,52 @@
+name: Test report
+description: Tell us how the project ran on your machine or model, good or bad. Every report helps.
+labels: ["test-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ran the project on your hardware or with a particular model? Report it here, **even if everything worked**. These reports count as a contribution.
+
+        Each report becomes a row in the org-wide [model compatibility matrix](https://github.com/local-llm-net/.github/blob/main/compat/README.md), with this issue linked as the source. Prefer to add the row yourself? See [how to add a result](https://github.com/local-llm-net/.github/blob/main/compat/CONTRIBUTING.md); it makes a good first pull request.
+
+        The matrix shows your platform, model and speed, so please give exact versions and leave out anything you don't want public.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS, CPU/GPU and RAM
+      placeholder: "macOS 15, M3 Pro, 36 GB"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and quantisation
+      placeholder: "Llama-3.2-3B-Instruct Q4_K_M"
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Worked as documented
+        - Worked with workarounds
+        - Did not work
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you ran and what you saw
+      description: Commands, speed (tokens/s) if you measured it, and anything surprising.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Workarounds or notes
