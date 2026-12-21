@@ -7,7 +7,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::mcp::{McpClient, McpServerConfig, Tool, ToolDefinition, ToolResult};
+use crate::mcp::{
+    McpClient, McpServerConfig, ServerInstructions, Tool, ToolDefinition, ToolResult,
+};
 use clowd_core::{ClowdError, Result};
 
 /// Tool registry combining built-in tools and an MCP client.
@@ -55,6 +57,11 @@ impl ToolRegistry {
         out
     }
 
+    /// `instructions` sent by connected MCP servers during `initialize`.
+    pub fn mcp_instructions(&self) -> Vec<ServerInstructions> {
+        self.mcp.server_instructions()
+    }
+
     /// Resolve and invoke a tool by name.
     pub async fn call(&self, name: &str, arguments: serde_json::Value) -> Result<ToolResult> {
         if let Some(tool) = self.builtins.get(name) {
@@ -91,6 +98,7 @@ impl ToolRegistry {
                 t.name, t.description, t.parameters
             ));
         }
+        append_server_instructions(&mut out, &self.mcp.server_instructions());
         Some(out)
     }
 
@@ -99,8 +107,50 @@ impl ToolRegistry {
     }
 }
 
+/// Add each MCP server's own usage instructions, labelled by server name.
+fn append_server_instructions(out: &mut String, instructions: &[ServerInstructions]) {
+    if instructions.is_empty() {
+        return;
+    }
+    out.push_str("\nInstructions from connected MCP servers:\n");
+    for si in instructions {
+        out.push_str(&format!(
+            "\n<server_instructions server=\"{}\">\n{}\n</server_instructions>\n",
+            si.server, si.instructions
+        ));
+    }
+}
+
 impl Default for ToolRegistry {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_instructions_are_labelled() {
+        let mut out = String::from("Available tools:\n");
+        append_server_instructions(
+            &mut out,
+            &[ServerInstructions {
+                server: "carveout".into(),
+                instructions: "Call check_promotion before answering.".into(),
+            }],
+        );
+        assert!(out.contains("Instructions from connected MCP servers:"));
+        assert!(out.contains(
+            "<server_instructions server=\"carveout\">\nCall check_promotion before answering.\n</server_instructions>"
+        ));
+    }
+
+    #[test]
+    fn no_instructions_adds_nothing() {
+        let mut out = String::from("x");
+        append_server_instructions(&mut out, &[]);
+        assert_eq!(out, "x");
     }
 }

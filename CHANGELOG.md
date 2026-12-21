@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- MCP client: pass each server's `initialize` instructions to the model (#67).
+- MCP client: offer protocol version 2025-06-18 and accept 2025-03-26 or 2024-11-05; refuse unsupported versions with a clear error (#68).
+- MCP client: per-server `timeoutSecs` setting instead of a fixed 30-second timeout (#69).
+- MCP client: describe image, audio and resource tool results and use `structuredContent` instead of dropping them (#70).
+
 ## [0.2.0] — 2026-05-19
 
 First public release.

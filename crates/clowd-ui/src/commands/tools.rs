@@ -55,6 +55,7 @@ pub async fn test_mcp_server(
         command,
         args,
         env,
+        timeout_secs: None,
     });
     client
         .connect_all()
@@ -104,6 +105,7 @@ pub async fn reload_tools(state: State<'_, Arc<AppState>>) -> CommandResult<()> 
             command: server.command.clone(),
             args: server.args.clone(),
             env: server.env.clone(),
+            timeout_secs: server.timeout_secs,
         });
     }
     let _ = fresh.connect_mcp().await;

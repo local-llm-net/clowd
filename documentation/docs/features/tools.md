@@ -68,6 +68,17 @@ Add one in **Settings → Tools → MCP servers**:
 
 On save, Clowd spawns the server, sends `initialize`, queries `tools/list`, and merges the result into the available tool set. Tool calls route automatically to the right server.
 
+What Clowd supports:
+
+- **Protocol versions**: Clowd offers MCP `2025-06-18` and also accepts `2025-03-26` and `2024-11-05` if the server answers with one of those. It refuses a server that answers with any other version, and logs the reason.
+- **Server instructions**: if a server returns `instructions` from `initialize`, Clowd adds them to the model's tool prompt, labelled with the server name. Each server's instructions are capped at 4,000 characters.
+- **Tool results**: text, embedded text resources and resource links reach the model as text. Images, audio and binary resources are described with a placeholder (MIME type and size), because Clowd's tool loop passes only text to the model. If a result has no content items, Clowd passes `structuredContent` as JSON.
+- **Timeout**: each request to a server, tool calls included, times out after 30 seconds by default. For slow tools, set `timeoutSecs` on that server's entry in `~/.clowd/settings.json`:
+
+```json
+{ "name": "builds", "command": "my-mcp-server", "args": [], "timeoutSecs": 300 }
+```
+
 See [Custom MCP server](../guides/custom-mcp-server.md) for writing your own.
 
 ## Caveats
