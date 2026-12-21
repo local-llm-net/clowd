@@ -1,8 +1,9 @@
 //! Model Context Protocol (MCP) client.
 //!
-//! Implements the stdio transport from the MCP 2024-11-05 spec: a child
-//! process speaks line-delimited JSON-RPC 2.0 over its stdin/stdout. We
-//! handle `initialize`, `tools/list`, and `tools/call`.
+//! Implements the MCP stdio transport: a child process speaks line-delimited
+//! JSON-RPC 2.0 over its stdin/stdout. We handle `initialize` (with protocol
+//! version negotiation and server `instructions`), `tools/list`, and
+//! `tools/call`.
 //!
 //! The client supports multiple server connections; tool calls are routed
 //! to whichever server registered the matching tool name (first-wins on
@@ -19,6 +20,17 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{oneshot, Mutex};
 use tracing::{debug, error, info, warn};
+
+/// Protocol versions this client speaks, newest first. The first entry is
+/// offered in `initialize`; the server may answer with any of them.
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// Default timeout for a single JSON-RPC request, `tools/call` included.
+pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
+
+/// Server instructions longer than this are cut so one server cannot crowd
+/// the model's context.
+pub const MAX_INSTRUCTIONS_CHARS: usize = 4000;
 
 /// In-flight JSON-RPC requests, keyed by request id, awaiting their response.
 type PendingMap =
@@ -63,6 +75,152 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     #[serde(default)]
     pub env: HashMap<String, String>,
+    /// Per-request timeout in seconds (`tools/call` included). `None` or 0
+    /// means [`DEFAULT_TIMEOUT_SECS`].
+    #[serde(default)]
+    pub timeout_secs: Option<u64>,
+}
+
+impl McpServerConfig {
+    fn timeout(&self) -> std::time::Duration {
+        match self.timeout_secs {
+            Some(s) if s > 0 => std::time::Duration::from_secs(s),
+            _ => std::time::Duration::from_secs(DEFAULT_TIMEOUT_SECS),
+        }
+    }
+}
+
+/// Instructions a connected server returned from `initialize`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerInstructions {
+    pub server: String,
+    pub instructions: String,
+}
+
+/// Check the server's answer to our `initialize` offer.
+fn negotiate_protocol_version(server_version: Option<&str>) -> std::result::Result<String, String> {
+    match server_version {
+        Some(v) if SUPPORTED_PROTOCOL_VERSIONS.contains(&v) => Ok(v.to_string()),
+        Some(v) => Err(format!(
+            "server answered with MCP protocol version {} but clowd supports only {}",
+            v,
+            SUPPORTED_PROTOCOL_VERSIONS.join(", ")
+        )),
+        None => Err("initialize result has no protocolVersion".to_string()),
+    }
+}
+
+/// Trim and cap server instructions; `None` if empty.
+fn clean_instructions(raw: Option<&str>) -> Option<String> {
+    let t = raw?.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if t.chars().count() <= MAX_INSTRUCTIONS_CHARS {
+        return Some(t.to_string());
+    }
+    let cut: String = t.chars().take(MAX_INSTRUCTIONS_CHARS).collect();
+    Some(format!(
+        "{}\n[instructions truncated by clowd]",
+        cut.trim_end()
+    ))
+}
+
+/// Approximate decoded size of a base64 payload, for placeholders.
+fn base64_decoded_len(data: &str) -> usize {
+    let len = data.trim().len();
+    let pad = data
+        .trim_end()
+        .chars()
+        .rev()
+        .take_while(|c| *c == '=')
+        .count();
+    (len / 4 * 3).saturating_sub(pad)
+}
+
+/// Turn one MCP content item into text the model can read. Clowd's tool loop
+/// is text-only, so binary content becomes a short placeholder.
+fn render_content_item(item: &serde_json::Value) -> Option<String> {
+    let kind = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let mime = item
+        .get("mimeType")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unknown type");
+    match kind {
+        "text" => item
+            .get("text")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+        "image" | "audio" => {
+            let size = item
+                .get("data")
+                .and_then(|v| v.as_str())
+                .map(base64_decoded_len)
+                .unwrap_or(0);
+            Some(format!(
+                "[{} content: {}, {} bytes; not shown because clowd passes only text to the model]",
+                kind, mime, size
+            ))
+        }
+        "resource" => {
+            let res = item.get("resource")?;
+            let uri = res.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(text) = res.get("text").and_then(|v| v.as_str()) {
+                Some(format!("[resource {}]\n{}", uri, text))
+            } else {
+                let mime = res
+                    .get("mimeType")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown type");
+                let size = res
+                    .get("blob")
+                    .and_then(|v| v.as_str())
+                    .map(base64_decoded_len)
+                    .unwrap_or(0);
+                Some(format!(
+                    "[resource {}: {}, {} bytes of binary data; not shown]",
+                    uri, mime, size
+                ))
+            }
+        }
+        "resource_link" => {
+            let uri = item.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let mut s = format!("[resource link: {}", uri);
+            if !name.is_empty() {
+                s.push_str(&format!(" ({})", name));
+            }
+            if let Some(d) = item.get("description").and_then(|v| v.as_str()) {
+                s.push_str(&format!(" - {}", d));
+            }
+            s.push(']');
+            Some(s)
+        }
+        _ => item
+            .get("text")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .or_else(|| Some(format!("[unsupported content type: {}]", kind))),
+    }
+}
+
+/// Render a `tools/call` result to text: every content item in order, and
+/// `structuredContent` as JSON when there is no content to show.
+fn render_tool_result(resp: &serde_json::Value) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(arr) = resp.get("content").and_then(|v| v.as_array()) {
+        parts.extend(arr.iter().filter_map(render_content_item));
+    } else if let Some(s) = resp.as_str() {
+        return s.to_string();
+    } else if resp.get("structuredContent").is_none() {
+        return resp.to_string();
+    }
+    if parts.iter().all(|p| p.trim().is_empty()) {
+        if let Some(sc) = resp.get("structuredContent") {
+            return sc.to_string();
+        }
+    }
+    parts.join("\n")
 }
 
 // ----- JSON-RPC framing -----
@@ -103,6 +261,9 @@ struct McpConnection {
     next_id: AtomicU64,
     pending: PendingMap,
     tools: Vec<ToolDefinition>,
+    timeout: std::time::Duration,
+    protocol_version: Option<String>,
+    instructions: Option<String>,
     #[allow(dead_code)]
     child: Mutex<Child>,
 }
@@ -177,6 +338,9 @@ impl McpConnection {
             next_id: AtomicU64::new(1),
             pending,
             tools: Vec::new(),
+            timeout: config.timeout(),
+            protocol_version: None,
+            instructions: None,
             child: Mutex::new(child),
         })
     }
@@ -206,23 +370,32 @@ impl McpConnection {
             .await
             .map_err(|e| format!("stdin write: {}", e))?;
 
-        match tokio::time::timeout(std::time::Duration::from_secs(30), rx).await {
+        match tokio::time::timeout(self.timeout, rx).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err("rpc dropped".to_string()),
             Err(_) => {
                 self.pending.lock().await.remove(&id);
-                Err(format!("rpc {} timed out after 30s", method))
+                Err(format!(
+                    "rpc {} timed out after {}s (raise timeoutSecs for this MCP server)",
+                    method,
+                    self.timeout.as_secs()
+                ))
             }
         }
     }
 
     async fn initialize(&mut self) -> std::result::Result<(), String> {
         let params = serde_json::json!({
-            "protocolVersion": "2024-11-05",
-            "capabilities": { "tools": {} },
+            "protocolVersion": SUPPORTED_PROTOCOL_VERSIONS[0],
+            "capabilities": {},
             "clientInfo": { "name": "clowd", "version": env!("CARGO_PKG_VERSION") }
         });
-        self.rpc("initialize", Some(params)).await?;
+        let result = self.rpc("initialize", Some(params)).await?;
+        let version =
+            negotiate_protocol_version(result.get("protocolVersion").and_then(|v| v.as_str()))?;
+        debug!(server = %self.name, "MCP protocol version {}", version);
+        self.protocol_version = Some(version);
+        self.instructions = clean_instructions(result.get("instructions").and_then(|v| v.as_str()));
         // MCP requires a `notifications/initialized` heartbeat; send it.
         let notif = serde_json::json!({
             "jsonrpc": "2.0",
@@ -275,26 +448,12 @@ impl McpConnection {
     ) -> std::result::Result<ToolResult, String> {
         let params = serde_json::json!({ "name": name, "arguments": arguments });
         let resp = self.rpc("tools/call", Some(params)).await?;
-        // MCP returns `{ content: [{type, text, ...}], isError? }`
+        // MCP returns `{ content: [...], structuredContent?, isError? }`
         let is_error = resp
             .get("isError")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let mut body = String::new();
-        if let Some(arr) = resp.get("content").and_then(|v| v.as_array()) {
-            for item in arr {
-                if let Some(t) = item.get("text").and_then(|v| v.as_str()) {
-                    if !body.is_empty() {
-                        body.push('\n');
-                    }
-                    body.push_str(t);
-                }
-            }
-        } else if let Some(s) = resp.as_str() {
-            body.push_str(s);
-        } else {
-            body = resp.to_string();
-        }
+        let body = render_tool_result(&resp);
 
         Ok(ToolResult {
             success: !is_error,
@@ -372,6 +531,32 @@ impl McpClient {
         out
     }
 
+    /// `instructions` from each connected server's `initialize` result, in
+    /// connection order. Servers that sent none are skipped.
+    pub fn server_instructions(&self) -> Vec<ServerInstructions> {
+        self.connections
+            .iter()
+            .filter_map(|c| {
+                c.instructions.as_ref().map(|i| ServerInstructions {
+                    server: c.name.clone(),
+                    instructions: i.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Negotiated protocol version per connected server, in connection order.
+    pub fn protocol_versions(&self) -> Vec<(String, String)> {
+        self.connections
+            .iter()
+            .filter_map(|c| {
+                c.protocol_version
+                    .as_ref()
+                    .map(|v| (c.name.clone(), v.clone()))
+            })
+            .collect()
+    }
+
     /// Route a tool call to the server that registered it.
     pub async fn call_tool(&self, name: &str, arguments: serde_json::Value) -> Result<ToolResult> {
         let Some(&idx) = self.routing.get(name) else {
@@ -408,7 +593,85 @@ mod tests {
             command: "echo".to_string(),
             args: vec!["hello".to_string()],
             env: HashMap::new(),
+            timeout_secs: None,
         });
         assert_eq!(client.servers.len(), 1);
+    }
+
+    #[test]
+    fn negotiates_supported_versions_only() {
+        for v in SUPPORTED_PROTOCOL_VERSIONS {
+            assert_eq!(negotiate_protocol_version(Some(v)).unwrap(), *v);
+        }
+        let err = negotiate_protocol_version(Some("1999-01-01")).unwrap_err();
+        assert!(err.contains("1999-01-01") && err.contains("2025-06-18"));
+        assert!(negotiate_protocol_version(None).is_err());
+    }
+
+    #[test]
+    fn timeout_defaults_and_overrides() {
+        let mut cfg = McpServerConfig {
+            name: "s".into(),
+            command: "x".into(),
+            args: vec![],
+            env: HashMap::new(),
+            timeout_secs: None,
+        };
+        assert_eq!(cfg.timeout().as_secs(), DEFAULT_TIMEOUT_SECS);
+        cfg.timeout_secs = Some(0);
+        assert_eq!(cfg.timeout().as_secs(), DEFAULT_TIMEOUT_SECS);
+        cfg.timeout_secs = Some(600);
+        assert_eq!(cfg.timeout().as_secs(), 600);
+        let parsed: McpServerConfig =
+            serde_json::from_str(r#"{"name":"a","command":"b"}"#).unwrap();
+        assert_eq!(parsed.timeout_secs, None);
+    }
+
+    #[test]
+    fn instructions_are_trimmed_and_capped() {
+        assert_eq!(clean_instructions(None), None);
+        assert_eq!(clean_instructions(Some("  \n ")), None);
+        assert_eq!(
+            clean_instructions(Some(" use x first ")).unwrap(),
+            "use x first"
+        );
+        let long = "a".repeat(MAX_INSTRUCTIONS_CHARS + 50);
+        let out = clean_instructions(Some(&long)).unwrap();
+        assert!(out.ends_with("[instructions truncated by clowd]"));
+        assert!(out.chars().count() < MAX_INSTRUCTIONS_CHARS + 50);
+    }
+
+    #[test]
+    fn renders_text_and_non_text_content() {
+        let resp = serde_json::json!({
+            "content": [
+                {"type": "text", "text": "hello"},
+                {"type": "image", "data": "aGVsbG8=", "mimeType": "image/png"},
+                {"type": "audio", "data": "AAAA", "mimeType": "audio/wav"},
+                {"type": "resource", "resource": {"uri": "file:///a.txt", "text": "body"}},
+                {"type": "resource", "resource": {"uri": "file:///b.bin", "mimeType": "application/pdf", "blob": "AAAA"}},
+                {"type": "resource_link", "uri": "file:///c.md", "name": "c.md"}
+            ]
+        });
+        let out = render_tool_result(&resp);
+        assert!(out.starts_with("hello\n"));
+        assert!(out.contains("[image content: image/png, 5 bytes"));
+        assert!(out.contains("[audio content: audio/wav, 3 bytes"));
+        assert!(out.contains("[resource file:///a.txt]\nbody"));
+        assert!(out.contains("[resource file:///b.bin: application/pdf, 3 bytes"));
+        assert!(out.contains("[resource link: file:///c.md (c.md)]"));
+    }
+
+    #[test]
+    fn structured_content_used_when_no_content() {
+        let only = serde_json::json!({"content": [], "structuredContent": {"temp": 22}});
+        assert_eq!(render_tool_result(&only), r#"{"temp":22}"#);
+        let both = serde_json::json!({
+            "content": [{"type": "text", "text": "22 C"}],
+            "structuredContent": {"temp": 22}
+        });
+        assert_eq!(render_tool_result(&both), "22 C");
+        let no_content_key = serde_json::json!({"structuredContent": {"ok": true}});
+        assert_eq!(render_tool_result(&no_content_key), r#"{"ok":true}"#);
     }
 }

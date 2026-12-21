@@ -77,6 +77,8 @@ export interface McpServerEntry {
   args: string[]
   env: Record<string, string>
   enabled: boolean
+  /** Seconds to wait for each request (tools/call included). Unset means 30. */
+  timeoutSecs?: number
 }
 
 export interface ToolsSettings {

@@ -87,7 +87,7 @@ Applied immediately from **Settings → Remote access** (no Save needed). See [R
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `mcpServers` | `[]` | List of MCP server configs. |
+| `mcpServers` | `[]` | List of MCP server configs: `name`, `command`, `args`, `env`, `enabled`, and optional `timeoutSecs` (seconds per request, default 30). |
 | `enableWebSearch` | `false` | Enable DuckDuckGo / Brave web search tool. |
 | `braveApiKey` | `""` | Optional Brave Search API key. |
 | `enableCalculator` | `true` | Built-in calculator. |

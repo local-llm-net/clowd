@@ -165,6 +165,10 @@ pub struct McpServer {
     pub env: std::collections::HashMap<String, String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Seconds to wait for each request to this server, `tools/call` included.
+    /// Unset means 30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
 }
 
 fn default_true() -> bool {

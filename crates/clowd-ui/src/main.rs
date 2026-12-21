@@ -229,6 +229,7 @@ fn main() {
                 command: server.command.clone(),
                 args: server.args.clone(),
                 env: server.env.clone(),
+                timeout_secs: server.timeout_secs,
             });
         }
     }

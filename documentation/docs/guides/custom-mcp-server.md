@@ -7,7 +7,7 @@ Clowd is an [MCP](https://modelcontextprotocol.io) client. Any executable that s
 MCP servers communicate with the client over their **stdin/stdout** as line-delimited JSON-RPC 2.0. Clowd:
 
 1. Spawns the server process with your configured command/args.
-2. Sends `initialize` with protocol version `2024-11-05`.
+2. Sends `initialize` offering protocol version `2025-06-18`. Your server may answer with `2025-06-18`, `2025-03-26` or `2024-11-05`; if it returns `instructions`, the model sees them alongside your tools.
 3. Sends a `notifications/initialized` heartbeat.
 4. Calls `tools/list` to discover capabilities.
 5. Calls `tools/call` whenever the model invokes one of your tools.
