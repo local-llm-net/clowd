@@ -75,6 +75,12 @@ cd crates/clowd-ui/frontend && npm run typecheck && npm run build
 - [ ] You added a note to `CHANGELOG.md` under `## [Unreleased]`.
 - [ ] PR title follows the commit-message convention.
 
+## Releasing
+
+1. Move the `## [Unreleased]` entries in [CHANGELOG.md](CHANGELOG.md) under a new `## [X.Y.Z] — YYYY-MM-DD` heading, and bump the version in `Cargo.toml` and `crates/clowd-ui/tauri.conf.json`.
+2. Tag the release commit `vX.Y.Z` and push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+3. The Release workflow builds the installers and creates the GitHub Release; its notes start with that changelog section. If the section is missing, the release job fails and no release is made.
+
 ## Security
 
 Please don't report security vulnerabilities in a public issue. Use this repository's **Security** tab and choose **Report a vulnerability**, so the report stays private until a fix is ready. [SECURITY.md](./SECURITY.md) covers scope and response times.

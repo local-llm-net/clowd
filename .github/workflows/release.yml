@@ -2,7 +2,8 @@ name: Release
 
 # Tag push (v*): build the desktop installers on every platform, then one job
 # writes SHA256SUMS.txt, attests SLSA build provenance and publishes the
-# GitHub release.
+# GitHub release. The release notes are the tag's section of CHANGELOG.md,
+# then the download notes, then GitHub's PR list.
 # workflow_dispatch: build only (dry run); installers are kept as workflow
 # artifacts for 7 days and nothing is released.
 
@@ -45,6 +46,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -136,6 +139,25 @@ jobs:
       attestations: write  # store the attestation
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # The release notes start with the tag's "## [X.Y.Z]" section of
+      # CHANGELOG.md. No section, no release: the job stops here.
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          awk -v v="$version" '
+            /^## \[/ { if (found) exit; if (index($0, "[" v "]")) { found=1; next } }
+            found && /^\[[^]]+\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > changelog-section.md
+          if [ ! -s changelog-section.md ]; then
+            echo "::error::CHANGELOG.md has no '## [$version]' section"
+            exit 1
+          fi
 
       - name: Download installers
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -164,8 +186,12 @@ jobs:
           set -euo pipefail
           PRERELEASE=""
           if [[ "$TAG" == *-* ]]; then PRERELEASE="--prerelease"; fi
-          cat > notes.md <<'NOTES'
-          See the [CHANGELOG](https://github.com/local-llm-net/clowd/blob/main/CHANGELOG.md) for what changed.
+          cp changelog-section.md notes.md
+          cat >> notes.md <<'NOTES'
+
+          ### Install
+
+          Full history: [CHANGELOG.md](https://github.com/local-llm-net/clowd/blob/main/CHANGELOG.md).
 
           **Downloads:** `.dmg` for macOS (Apple Silicon: `aarch64`, Intel: `x64`), `.msi` or `-setup.exe` for Windows, `.AppImage` or `.deb` for Linux.
 
@@ -176,5 +202,6 @@ jobs:
           gh release create "$TAG" dist/* \
             --title "Clowd $TAG" \
             --notes-file notes.md \
+            --generate-notes \
             --verify-tag \
             $PRERELEASE
