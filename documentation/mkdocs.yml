@@ -109,6 +109,7 @@ nav:
       - Windows distribution: guides/windows-packages.md
       - Using with Cursor: guides/using-with-cursor.md
       - Using with Continue: guides/using-with-continue.md
+      - Using with Open WebUI, Aider, LangChain and LlamaIndex: guides/using-with-other-tools.md
       - Custom MCP server: guides/custom-mcp-server.md
       - Remote access & mobile companion (beta): guides/remote-access.md
       - Keyboard shortcuts: guides/keyboard-shortcuts.md
