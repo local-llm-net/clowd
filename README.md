@@ -4,9 +4,9 @@
 
 # Clowd
 
-### Run local LLMs on your laptop. Privately. Fast. Beautifully.
+### Chat with local AI, search your documents, and connect your tools.
 
-**[Docs](https://github.com/local-llm-net/clowd/tree/main/documentation/docs)** · **[GitHub](https://github.com/local-llm-net/clowd)** · **[Releases](https://github.com/local-llm-net/clowd/releases)** · [local-llm.net](https://www.local-llm.net) (project site and hosted docs coming soon)
+**[Download](https://github.com/local-llm-net/clowd/releases/latest)** · **[Quickstart](#quickstart)** · **[Docs](documentation/docs/index.md)** · **[Project site](https://www.local-llm.net)**
 
 [![Build](https://img.shields.io/github/actions/workflow/status/local-llm-net/clowd/ci.yml?branch=main&label=build&logo=github)](https://github.com/local-llm-net/clowd/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/local-llm-net/clowd?logo=github&label=release)](https://github.com/local-llm-net/clowd/releases/latest)
@@ -28,19 +28,36 @@
 
 ---
 
-Clowd is a CPU-first desktop runtime for **small language models**. It runs entirely on your machine, ships as a native installer, and gives you a fast, beautiful chat UI on top of a local OpenAI-compatible API your editor can plug into. No accounts, no cloud, no telemetry.
+Clowd runs small language models on your Windows, macOS or Linux computer. Ask a question, find information in a PDF, or use the same model in your editor. **No account or dedicated GPU is required.** After downloading a model, you can chat and search local documents offline.
+
+> **Windows preview:** The Desktop page, folder review, expanded tray menu and Connect Tools are available in the [development branch](https://github.com/local-llm-net/clowd/tree/feat/windows-document-folders). The v0.2.0 release predates these features. See the [Windows desktop guide](documentation/docs/features/windows-desktop.md) and [changelog](CHANGELOG.md).
 
 ## Highlights
 
 - 💬 **Streaming chat** with markdown, syntax-highlighted code blocks, copy buttons, tok/s readout, and message regeneration.
-- 📚 **Document RAG** — drop in PDFs, text, or images (OCR), ask questions with citations. Hybrid Tantivy + vector retrieval.
-- 🧑‍💻 **Coding integration** — built-in OpenAI/Anthropic/Ollama-compatible API server for Cursor, Continue, VS Code, and any tool that speaks `chat/completions`.
+- 📚 **Document search** — add files, turn on Smart Search, and inspect the excerpts used in a reply.
+- 🖥️ **Windows desktop preview** — switch windows, launch common apps, review a folder, or summarize a public web page with the local model.
+- 🧑‍💻 **Coding integration** — connect OpenCode, Continue and other local clients through an optional OpenAI-, Anthropic- and Ollama-compatible API.
 - 🛠 **Tool calling** — MCP server support over stdio, plus built-in web search (DuckDuckGo / Brave), URL fetch, sandboxed file I/O, and calculator.
 - 🎙 **Voice in** — push-to-talk transcription via Whisper.
-- 🔒 **Private by default** — no telemetry, no account, no network request without your action; an Offline mode switch blocks even those. Data lives in `~/.clowd/`.
+- 🔒 **Local storage** — chats and indexed text live in `~/.clowd/` by default. Web search sends queries to a search provider, and opening a page contacts the website. Check third-party tool settings before sharing sensitive information.
 - ⚡ **CPU-first** — designed for small, quantized models that run great on laptops without a GPU.
 
 ## Screenshots
+
+### Windows preview
+
+**Desktop.** Ask for an action, review the suggestion, then approve it once. App shortcuts also work without a model. [Desktop guide →](documentation/docs/features/windows-desktop.md)
+
+![Clowd Desktop on Windows with “Open sound settings” entered, web search controls and app shortcuts](documentation/docs/assets/images/clowd-desktop.png)
+
+**Folders.** Choose **Documents → Add folder**, review the files and select which ones to index. Moving or renaming an original requires separate confirmation. [Folder guide →](documentation/docs/features/documents-rag.md#adding-a-folder-on-windows)
+
+**Connect Tools.** Right-click the tray icon or open **Coding → API Server** for client setup. [OpenCode and other tools →](documentation/docs/guides/local-tools.md)
+
+![Clowd’s local API running on 127.0.0.1 with the OpenCode setup selected](documentation/docs/assets/images/clowd-connections.png)
+
+### Linux
 
 <p align="center">
   <img src="docs/images/clowd-models.png" alt="The Clowd Models page in light mode: system information (CPU, RAM, GPU, storage), memory usage of the loaded model, and the model catalog with Qwen3.5 0.8B, 2B and the recommended Qwen3.5 4B, each with download size and a Pull button" width="820" />
@@ -54,13 +71,13 @@ _Real screenshots of the Linux build (Qwen3.5 4B on a laptop CPU), taken under X
 
 ## How Clowd compares
 
-Clowd is in the same space as [LM Studio](https://lmstudio.ai), [Jan](https://jan.ai) and [GPT4All](https://www.nomic.ai/gpt4all): a desktop app that downloads and runs local models. Those projects are mature and ship installers today; Clowd has no release yet. Clowd's focus is CPU-first small models (Qwen3.5 0.8B to 4B), document RAG with citations, MCP tools, Whisper voice input, and one local API server that speaks the OpenAI, Anthropic and Ollama formats. It is MIT-licensed and built on [mullama](https://github.com/local-llm-net/mullama) (llama.cpp).
+Like [LM Studio](https://lmstudio.ai), [Jan](https://jan.ai) and [GPT4All](https://www.nomic.ai/gpt4all), Clowd downloads and runs local models. Clowd focuses on small models that fit on laptop CPUs, document search and a single local server for three API formats. It is MIT-licensed and built on [mullama](https://github.com/local-llm-net/mullama) (llama.cpp).
 
 ## Install
 
 ### Download
 
-Get the installer for your platform from the **[latest GitHub release](https://github.com/local-llm-net/clowd/releases/latest)**. Every `v*` tag is built by the [release workflow](./.github/workflows/release.yml); if the page is empty, the first release has not been tagged yet and you can [build from source](#build-from-source).
+Get the installer for your platform from the **[latest GitHub release](https://github.com/local-llm-net/clowd/releases/latest)**. For unreleased changes, [build from source](#build-from-source) using the branch that contains the feature.
 
 | Platform | File | Notes |
 | --- | --- | --- |
@@ -69,6 +86,8 @@ Get the installer for your platform from the **[latest GitHub release](https://g
 | Windows 10/11 | `Clowd_<version>_x64_en-US.msi` or `Clowd_<version>_x64-setup.exe` | x86_64 |
 | Linux (Debian/Ubuntu) | `Clowd_<version>_amd64.deb` | `sudo apt install ./Clowd_*.deb` |
 | Linux (any distro) | `Clowd_<version>_amd64.AppImage` | `chmod +x` and run |
+
+**Windows package managers:** Use the GitHub installer for now. The proposed WinGet and Chocolatey packages are awaiting testing and submission. See [Windows distribution](documentation/docs/guides/windows-packages.md) for package status and managed deployment.
 
 **Verify the download.** Each release has a `SHA256SUMS.txt` and a signed SLSA build-provenance attestation:
 
@@ -110,9 +129,12 @@ See the [install guide](./documentation/docs/getting-started/install.md) and [CO
 
 1. **Install** Clowd (see above).
 2. **Pick a model**: Models → Model Catalog → **Qwen3.5 4B** (marked Recommended; Apache-2.0, 3.3 GB download, ~4 GB RAM, about 10 tok/s on 8 laptop performance cores). Or load any GGUF you put in `~/.clowd/models/`. Clowd reloads it on the next start.
-3. **Chat.** Follow-up messages reuse the conversation's KV cache, so they start answering almost immediately.
+3. **Chat.** Start a conversation and ask a question. Follow-up messages can reuse cached conversation context.
 
-Need RAG? Add documents in the Documents tab and turn on **Smart Search** in the chat; answers cite the excerpts they used. Need an API? Start it in Coding → API Server (it is remembered across restarts) and point your editor at `http://localhost:11435/v1`. Voice input: Settings → Models → Voice input → Download (Whisper base.en, 148 MB).
+- **Ask about files:** Add documents in **Documents**, then enable **Smart Search** in Chat.
+- **Connect an editor:** In **Coding → API Server**, choose **Start Server**. Clowd remembers this across restarts. Choose **Stop Server** to disable it.
+- **Dictate a message:** Download Whisper base.en (148 MB) under **Settings → Models → Voice input**.
+- **Try Windows desktop actions:** In the preview build, open **Desktop** and try “Open sound settings”. Check the suggestion before choosing **Approve once**.
 
 ### Defaults
 
@@ -120,7 +142,7 @@ Tuned for small models on a laptop CPU; everything is adjustable in Settings ([r
 
 | Setting | Default | Why |
 | --- | --- | --- |
-| Threads | auto: physical performance cores | Token generation is memory-bound; hyperthreads and E-cores slow it down (13.6 vs 2.3 tok/s for a 3B model on an i9-12950HX) |
+| Threads | Auto | The Windows preview adjusts generation and prompt threads for CPU load, memory and battery power. Set a manual count to override Auto. |
 | Context | 8192 tokens, 8-bit KV cache, flash attention | Room for chat + RAG excerpts at half the KV memory |
 | Sampling | temperature 0.7, top-p 0.95, top-k 40, min-p 0.05, repeat penalty off | Current llama.cpp practice; penalties hurt code and lists |
 | RAG | 1000-char chunks, 150 overlap, BM25 + vectors fused with RRF (k=60), top 5 | ~250-token excerpts, five fit next to the chat |
@@ -129,10 +151,12 @@ Tuned for small models on a laptop CPU; everything is adjustable in Settings ([r
 
 ## Use it with your editor
 
-**Cursor / Continue / VS Code Copilot Chat** — set:
+**OpenCode V2 (Windows preview):** Choose **Connect Tools → OpenCode** after starting the server. Merge `providers.clowd` into `opencode.jsonc`, save, then select `clowd/clowd` in `/models`. This preset supports text chat and streaming. Structured agent tool calls are disabled. [Setup and authentication](documentation/docs/guides/local-tools.md).
+
+**Other local Chat Completions clients:** use these connection values:
 
 ```yaml
-baseURL: http://localhost:11435/v1  # default port; change it under Settings -> API
+baseURL: http://127.0.0.1:11435/v1  # default port; change it under Settings -> API
 apiKey:  not-needed                 # or set a bearer token in Clowd's Settings
 model:   clowd                      # any name works; Clowd answers with the loaded model
 ```
@@ -189,7 +213,7 @@ Rust workspace, Tauri 2 shell, Vue 3 + Pinia frontend, Tailwind theme.
 - [ ] Multi-model swap without restart
 - [ ] Voice-out (TTS)
 - [ ] Vision models (LLaVA / Qwen-VL)
-- [ ] Mobile companion app
+- [x] Mobile companion app (beta)
 - [ ] Plugin marketplace
 
 ## Contributing

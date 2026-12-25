@@ -4,11 +4,9 @@ The **Coding** tab turns Clowd into a local OpenAI-compatible backend you can po
 
 ## Start the server
 
-In the **Coding → API Server** tab:
-
-1. Set a port (default `11435`, next to Ollama's 11434).
-2. (Optional) Set a **Bearer token** if you want auth.
-3. Click **Start**.
+1. Load a chat model. In **Settings → API**, check the host and port (default `127.0.0.1:11435`).
+2. Optionally set a **Bearer token** and save your changes.
+3. In **Coding → API Server**, click **Start Server**. This also enables it on the next launch.
 
 The status pill turns green. The server now listens on `http://127.0.0.1:<port>`.
 
@@ -53,8 +51,9 @@ Authorization: Bearer <your-token>
 
 ## Editor integration
 
-The Coding tab includes one-click copy snippets for Cursor, Continue, VS Code, and `curl`. See:
+The Windows preview includes copyable settings for OpenCode, Continue, PowerShell and OpenAI-compatible tools. See:
 
+- [OpenCode and local tools on Windows](../guides/local-tools.md)
 - [Using with Cursor](../guides/using-with-cursor.md)
 - [Using with Continue](../guides/using-with-continue.md)
 

@@ -1,8 +1,12 @@
 # Windows desktop
 
+**Windows preview:** This page describes a development build. The v0.2.0 installer does not include the Desktop page.
+
 Open **Desktop** in the sidebar. Try **Open sound settings** or **Switch to Word**, then select **Suggest action**. The loaded model sees your request. Check the suggestion and select **Approve once** or **Cancel**. A suggestion alone has no effect.
 
 The buttons below work without a model. Open File Explorer, Calculator, Notepad, Paint, Windows Settings, sound or display settings. **Switch windows** lists visible window titles on this PC. Pick one to bring it forward. Clowd does not send this list to the model. **Choose a folder in Explorer** opens a Windows picker.
+
+![Desktop request field, web controls and shortcuts to Windows apps and settings](../assets/images/clowd-desktop.png)
 
 ## Browse
 

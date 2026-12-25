@@ -8,7 +8,7 @@ hide:
 
 # Clowd
 
-<p class="tagline">Run local LLMs on your laptop. Privately. Fast. Beautifully.</p>
+<p class="tagline">Chat with local AI, search your documents, and connect your tools.</p>
 
 [Download :material-download:](https://github.com/local-llm-net/clowd/releases/latest){ .md-button .md-button--primary }
 [Quickstart :material-rocket-launch:](getting-started/install.md){ .md-button }
@@ -17,7 +17,7 @@ hide:
 
 ---
 
-Clowd is a CPU-first desktop runtime for **small language models**. It runs entirely on your machine, ships as a native installer, and gives you a fast chat UI on top of a local OpenAI-compatible API your editor can plug into.
+Clowd runs small language models on your computer. Once you have a model, chat and document search work offline. Optional online features contact web services.
 
 ## What you can do
 
@@ -41,6 +41,12 @@ Clowd is a CPU-first desktop runtime for **small language models**. It runs enti
 
     [:octicons-arrow-right-24: Coding](features/coding.md)
 
+- :material-monitor:{ .lg .middle } **Windows preview**
+
+    Review desktop actions, organize files, read web pages and connect OpenCode.
+
+    [:octicons-arrow-right-24: Desktop](features/windows-desktop.md) · [Connect tools](guides/local-tools.md)
+
 - :material-tools:{ .lg .middle } **Tool calling**
 
     MCP servers, web search, URL fetch, sandboxed file I/O.
@@ -55,16 +61,16 @@ Clowd is a CPU-first desktop runtime for **small language models**. It runs enti
 
 - :material-shield-lock:{ .lg .middle } **Private by default**
 
-    No telemetry, no account, nothing sent without your action. Data lives in `~/.clowd/`.
+    No account required. Data lives in `~/.clowd/` by default.
 
     [:octicons-arrow-right-24: Privacy](privacy.md)
 
 </div>
 
-## Get started in 60 seconds
+## Get started
 
 1. [Install Clowd](getting-started/install.md) for macOS, Windows, or Linux.
-2. Open the **Models** tab and pull `llama-3.2-3b` (≈2 GB).
+2. Open **Models**, download a model that fits your RAM, and load it.
 3. Switch to **Chat** and say hi.
 
 Need help? See [troubleshooting](troubleshooting.md) or open a [GitHub Discussion](https://github.com/local-llm-net/clowd/discussions).

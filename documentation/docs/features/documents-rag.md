@@ -21,6 +21,8 @@ Big PDFs may take a minute. Embedding is the slow step on CPU.
 
 ## Adding a folder on Windows
 
+**Windows preview:** Folder review is available in the development build. With v0.2.0, add documents individually.
+
 1. In **Documents**, choose **Add folder**. Select **Include subfolders** if you want to review nested folders.
 2. Choose a folder. Clowd checks file names and metadata. Review the list and uncheck anything you want to exclude.
 3. Choose **Add to search**. Clowd saves extracted text in its local index. You can leave the page and come back, or stop after the current file. Use Smart Search in Chat to ask about imported text.

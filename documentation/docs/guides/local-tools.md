@@ -1,11 +1,15 @@
 # OpenCode and local tools on Windows
 
+**Windows preview:** The client presets and Connect Tools tray shortcut are available in the development build. With v0.2.0, configure your client manually using the [API server settings](../features/coding.md).
+
 Clowd can serve the model you have loaded to other apps on this PC. The API is off by default.
 
 1. Load a chat model in **Models**. In **Settings → API**, keep the host at `127.0.0.1` for local use. Save any changes.
 2. Right-click the tray icon and choose **Connect Tools**, or open **Coding → API Server**. Choose **Start Server**. This also starts the API on future launches.
 3. Choose **Check server** to confirm Clowd responds and a chat model is loaded. This checks `/health` without sending a prompt or testing authentication.
 4. Pick a client and copy its setup. The model ID `clowd` follows the loaded model. The usual base URL is `http://127.0.0.1:11435/v1`.
+
+![API Server with the OpenCode preset selected and a copyable configuration](../assets/images/clowd-connections.png)
 
 ## OpenCode V2
 
