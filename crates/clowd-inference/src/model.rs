@@ -303,7 +303,20 @@ impl InferenceEngine {
         // Rough RAM requirement: weights + ~25% for KV cache and buffers.
         let model_size = std::fs::metadata(path_ref).map(|m| m.len()).unwrap_or(0);
         let ram_required = model_size + (model_size / 4);
-        match calculate_compatibility(ram_required, None, &self.system_info) {
+        #[cfg(windows)]
+        let system = {
+            let mut info = self.system_info.clone();
+            let (total, available) = clowd_core::hardware::windows_memory();
+            if total > 0 {
+                info.ram_available_bytes = available;
+            }
+            info
+        };
+        #[cfg(not(windows))]
+        let system = &self.system_info;
+        #[cfg(windows)]
+        let system = &system;
+        match calculate_compatibility(ram_required, None, system) {
             CompatibilityTier::WontFit => {
                 return Err(ClowdError::InsufficientResources(
                     "Model is too large for available memory".to_string(),
@@ -877,6 +890,19 @@ fn run_generation(
         Err(poisoned) => poisoned.into_inner(),
     };
 
+    // Adjust worker counts between generations without losing prefix state.
+    #[cfg(windows)]
+    if let Some(session) = slot.as_mut() {
+        if session.runtime.n_threads != runtime.n_threads
+            || session.runtime.n_threads_batch != runtime.n_threads_batch
+        {
+            session
+                .context
+                .set_n_threads(runtime.n_threads.max(1), runtime.n_threads_batch.max(1));
+            session.runtime.n_threads = runtime.n_threads;
+            session.runtime.n_threads_batch = runtime.n_threads_batch;
+        }
+    }
     // (Re)create the context when there is none or the options changed.
     if slot.as_ref().map(|s| &s.runtime != runtime).unwrap_or(true) {
         slot.take();

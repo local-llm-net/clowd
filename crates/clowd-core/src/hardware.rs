@@ -4,6 +4,13 @@ use crate::types::{CompatibilityTier, GpuVendor, SystemInfo};
 use sysinfo::System;
 use tracing::info;
 
+#[cfg(windows)]
+pub fn windows_memory() -> (u64, u64) {
+    let mut system = System::new();
+    system.refresh_memory();
+    (system.total_memory(), system.available_memory())
+}
+
 /// Number of threads to use for CPU-bound LLM / Whisper work.
 ///
 /// Token generation is memory-bandwidth bound and synchronizes all threads on
@@ -54,7 +61,16 @@ fn linux_performance_cores() -> Option<usize> {
 
 /// Detect system hardware information.
 pub fn detect_system_info() -> SystemInfo {
+    #[cfg(windows)]
+    let sys = {
+        let mut system = System::new();
+        system.refresh_memory();
+        system.refresh_cpu_usage();
+        system
+    };
+    #[cfg(not(windows))]
     let mut sys = System::new_all();
+    #[cfg(not(windows))]
     sys.refresh_all();
 
     // Get RAM info

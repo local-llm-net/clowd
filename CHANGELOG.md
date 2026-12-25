@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows: optional launch at sign-in, power-aware automatic CPU threads, native title-bar theme and accent, graphics adapter and GPU backend reporting, and a PowerShell setup helper.
 
 ### Fixed
+- Windows: size the model budget from installed RAM, recheck free memory at load time, and adapt Auto threads to power and sustained system load without discarding the conversation cache.
 - Windows: sample CPU usage across refreshes, restore minimized windows from one tray icon, report model restore failures, retry transient file locks, and suppress short or cancelled chat notifications. GPU-enabled builds retry model loading on CPU.
 - MCP client: pass each server's `initialize` instructions to the model (#67).
 - MCP client: offer protocol version 2025-06-18 and accept 2025-03-26 or 2024-11-05; refuse unsupported versions with a clear error (#68).

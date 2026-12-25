@@ -23,7 +23,9 @@ pub struct LiveStats {
     #[cfg(windows)]
     pub auto_threads: i32,
     #[cfg(windows)]
-    pub saving_power: bool,
+    pub auto_prompt_threads: i32,
+    #[cfg(windows)]
+    pub auto_profile: &'static str,
     pub cpu_usage: String,
     pub ram_usage: String,
     pub storage_free: String,
@@ -75,15 +77,14 @@ pub fn get_live_stats() -> LiveStats {
     let storage_free: u64 = disks.iter().map(|d| d.available_space()).sum();
 
     #[cfg(windows)]
-    let saving_power = super::windows::conserve_power();
+    let profile = super::windows::current_profile();
     LiveStats {
         #[cfg(windows)]
-        auto_threads: super::windows::auto_threads(
-            clowd_core::physical_cores() as i32,
-            saving_power,
-        ),
+        auto_threads: profile.generation,
         #[cfg(windows)]
-        saving_power,
+        auto_prompt_threads: profile.prompt,
+        #[cfg(windows)]
+        auto_profile: profile.name,
         #[cfg(windows)]
         cpu_usage: if first {
             "—".into()

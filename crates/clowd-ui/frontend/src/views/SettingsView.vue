@@ -353,11 +353,11 @@ watch(
               <div class="flex items-center justify-between mb-2">
                 <div class="flex items-center gap-2">
                   <span class="font-medium">Threads</span>
-                  <HelpIcon v-if="isWindows" text="Auto reserves a physical core on AC power and uses half the cores on battery or in energy saver. A manual value overrides power adjustments." />
+                  <HelpIcon v-if="isWindows" text="Auto adjusts threads for CPU cores, available memory, other apps and battery power. Prompt processing can use more threads than generation. A manual count overrides both." />
                   <HelpIcon v-else text="CPU threads for generation. Auto uses one per physical performance core, which is fastest: extra hyperthreads and efficiency cores slow token generation down." />
                 </div>
                 <span v-if="isWindows && systemStore.liveStats.autoThreads && !settingsStore.data.inference.nThreads" class="text-sm text-text-secondary">
-                  Auto · {{ systemStore.liveStats.autoThreads }} threads · {{ systemStore.liveStats.savingPower ? 'Power saving' : 'Balanced' }}
+                  Auto · {{ systemStore.liveStats.autoProfile }} · {{ systemStore.liveStats.autoThreads }} generation / {{ systemStore.liveStats.autoPromptThreads }} prompt
                 </span>
                 <span v-else class="text-sm text-text-secondary">{{ settingsStore.data.inference.nThreads === 0 ? 'Auto (performance cores)' : settingsStore.data.inference.nThreads }}</span>
               </div>

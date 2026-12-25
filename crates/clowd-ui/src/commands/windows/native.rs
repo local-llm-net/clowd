@@ -78,14 +78,6 @@ pub fn conserve_power() -> bool {
     ok != 0 && (status.ac == 0 || status.saver == 1)
 }
 
-pub fn auto_threads(physical: i32, conserve: bool) -> i32 {
-    if conserve {
-        (physical / 2).max(1)
-    } else {
-        (physical - 1).max(1)
-    }
-}
-
 pub fn accent() -> Option<[u8; 3]> {
     let (mut color, mut opaque) = (0, 0);
     // SAFETY: both out parameters are valid for the duration of the call.
@@ -155,16 +147,6 @@ mod tests {
         assert_eq!(newer_version("1.0.0", "0.9.9"), Some(false));
         for bad in ["1.2", "1.2.3.4", "1.2.3-beta", "v1.2.3", "01.2.3", "1.2.+3"] {
             assert_eq!(newer_version("0.2.0", bad), None);
-        }
-    }
-
-    #[test]
-    fn reserves_capacity_and_keeps_one_worker() {
-        assert_eq!(auto_threads(6, false), 5);
-        assert_eq!(auto_threads(6, true), 3);
-        for n in [1, 2] {
-            assert_eq!(auto_threads(n, true), 1);
-            assert_eq!(auto_threads(n, false), 1);
         }
     }
 

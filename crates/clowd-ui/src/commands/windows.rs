@@ -1,6 +1,24 @@
 //! Windows desktop integrations. No extra services or system-wide settings.
 mod native;
-pub use native::{adapters, auto_threads, conserve_power, file_error, retry_locked};
+mod profile;
+pub use native::{adapters, file_error, retry_locked};
+use std::sync::{LazyLock, Mutex};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+
+static PROFILE: LazyLock<Mutex<profile::Profile>> = LazyLock::new(|| {
+    let (total, available) = clowd_core::hardware::windows_memory();
+    Mutex::new(profile::select(
+        clowd_core::physical_cores() as i32,
+        total,
+        available,
+        native::conserve_power(),
+        false,
+    ))
+});
+
+pub fn current_profile() -> profile::Profile {
+    *PROFILE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 // The webview may still be starting when a missing model fails immediately.
 static RESTORE_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -17,23 +35,46 @@ pub fn windows_restore_error() -> Option<String> {
         .take()
 }
 
-pub fn watch_power(state: std::sync::Arc<crate::state::AppState>) {
+pub fn watch_resources(state: std::sync::Arc<crate::state::AppState>) {
     tauri::async_runtime::spawn(async move {
-        let mut previous = None;
+        let mut system = System::new();
+        let pid = sysinfo::Pid::from_u32(std::process::id());
+        let mut pressure = profile::Pressure::default();
+        let mut primed = false;
         loop {
-            let saving = conserve_power();
-            if previous != Some(saving) {
+            system.refresh_memory();
+            system.refresh_cpu_usage();
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                false,
+                ProcessRefreshKind::new().with_cpu(),
+            );
+            let total = system.total_memory();
+            let available = system.available_memory();
+            let own = system.process(pid).map_or(0., |p| p.cpu_usage())
+                / system.cpus().len().max(1) as f32;
+            let other = (system.global_cpu_usage() - own).max(0.);
+            let busy = primed && pressure.update(other, total, available);
+            primed = true;
+            let next = profile::select(
+                clowd_core::physical_cores() as i32,
+                total,
+                available,
+                native::conserve_power(),
+                busy,
+            );
+            if current_profile() != next {
+                *PROFILE.lock().unwrap_or_else(|e| e.into_inner()) = next;
                 let engine = state.engine.read().await;
                 let settings = state.settings.read().await;
                 if settings.inference.n_threads == 0 {
                     let mut options = engine.runtime_options();
-                    options.n_threads = auto_threads(clowd_core::physical_cores() as i32, saving);
-                    options.n_threads_batch = options.n_threads;
+                    options.n_threads = next.generation;
+                    options.n_threads_batch = next.prompt;
                     engine.set_runtime_options(options);
                 }
-                previous = Some(saving);
             }
-            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         }
     });
 }

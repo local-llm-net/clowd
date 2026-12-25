@@ -362,9 +362,9 @@ impl SettingsData {
         let inf = &self.inference;
         #[cfg(windows)]
         if inf.n_threads == 0 {
-            r.n_threads =
-                super::windows::auto_threads(r.n_threads, super::windows::conserve_power());
-            r.n_threads_batch = r.n_threads;
+            let profile = super::windows::current_profile();
+            r.n_threads = profile.generation;
+            r.n_threads_batch = profile.prompt;
         }
         if inf.n_threads > 0 {
             r.n_threads = inf.n_threads as i32;

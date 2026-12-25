@@ -377,7 +377,7 @@ fn main() {
             // last chat model, in the background.
             let state = app.state::<Arc<AppState>>().inner().clone();
             #[cfg(windows)]
-            commands::windows::watch_power(state.clone());
+            commands::windows::watch_resources(state.clone());
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let settings = state.settings.read().await.clone();

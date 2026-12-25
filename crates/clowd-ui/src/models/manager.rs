@@ -90,10 +90,12 @@ impl ModelManager {
             }
         }
 
-        #[cfg(target_os = "windows")]
+        #[cfg(windows)]
         {
-            // Windows: use winapi or default
-            // For now, default to 8GB
+            let (total, _) = clowd_core::hardware::windows_memory();
+            if total > 0 {
+                return total;
+            }
         }
 
         // Default: assume 8GB
