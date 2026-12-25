@@ -33,6 +33,8 @@ The app is not notarized yet, so Gatekeeper blocks the first launch ("Clowd can'
 
 ## Windows
 
+For WinGet, Chocolatey and enterprise deployment status, see [Windows distribution](../guides/windows-packages.md).
+
 1. Download the x64 `.msi` or `-setup.exe` and `SHA256SUMS.txt` from the same release. In PowerShell, run `Get-FileHash .\Clowd_<version>_x64-setup.exe` with the actual filename. Check that the SHA-256 matches the corresponding line.
 2. Check **Properties → Digital Signatures** and the publisher. A matching checksum detects a changed download but does not establish the publisher's identity. Current releases are unsigned. Follow Windows security prompts and your organization's policy; if a trusted signature is required, wait for a signed release.
 3. Launch Clowd from the Start menu. To update, choose **Quit Clowd** in the tray and use the same installer type as before.

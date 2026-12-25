@@ -106,6 +106,7 @@ nav:
       - Voice: features/voice.md
   - Guides:
       - OpenCode and local tools: guides/local-tools.md
+      - Windows distribution: guides/windows-packages.md
       - Using with Cursor: guides/using-with-cursor.md
       - Using with Continue: guides/using-with-continue.md
       - Custom MCP server: guides/custom-mcp-server.md
