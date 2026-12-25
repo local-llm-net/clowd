@@ -10,6 +10,8 @@ import { useAppStore } from './app'
 import { useModelsStore } from './models'
 import { useToastStore } from './toast'
 import { notify } from '@/services/notifications'
+import { isWindows } from '@/services/windows'
+import { useSettingsStore } from './settings'
 
 export const useCodingStore = defineStore('coding', () => {
   const appStore = useAppStore()
@@ -66,7 +68,10 @@ export const useCodingStore = defineStore('coding', () => {
 
     try {
       apiServerStatus.value = await invoke<ApiServerStatus>('start_api_server')
-      await loadConnectionInstructions()
+      if (isWindows) {
+        useSettingsStore().syncApiEnabled(true)
+        await loadApiServerConfig()
+      } else await loadConnectionInstructions()
       appStore.setStatus('API server running')
       toastStore.success('API server started')
       const port = apiServerStatus.value?.port ?? 11435
@@ -90,6 +95,7 @@ export const useCodingStore = defineStore('coding', () => {
 
     try {
       await invoke('stop_api_server')
+      if (isWindows) useSettingsStore().syncApiEnabled(false)
       await loadApiServerStatus()
       appStore.setStatus('API server stopped')
       toastStore.info('API server stopped')
@@ -124,7 +130,7 @@ export const useCodingStore = defineStore('coding', () => {
     ])
 
     // Load instructions if server is running
-    if (apiServerStatus.value?.running) {
+    if (!isWindows && apiServerStatus.value?.running) {
       await loadConnectionInstructions()
     }
   }

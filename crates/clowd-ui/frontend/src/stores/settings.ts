@@ -85,6 +85,13 @@ export const useSettingsStore = defineStore('settings', () => {
     data.value = JSON.parse(JSON.stringify(originalData.value))
   }
 
+  function syncApiEnabled(enabled: boolean) {
+    if (data.value.api.apiEnabled === originalData.value.api.apiEnabled) {
+      data.value.api.apiEnabled = enabled
+    }
+    originalData.value.api.apiEnabled = enabled
+  }
+
   function updateInference<K extends keyof SettingsData['inference']>(
     key: K,
     value: SettingsData['inference'][K]
@@ -157,6 +164,8 @@ export const useSettingsStore = defineStore('settings', () => {
     resetSettings,
     discardChanges,
     syncRemote,
+    syncApiEnabled,
+    savedInference: computed(() => originalData.value.inference),
     updateInference,
     updateModels,
     updateChunking,

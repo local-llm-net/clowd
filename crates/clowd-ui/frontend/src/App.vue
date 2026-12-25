@@ -32,12 +32,14 @@ async function setupWindowsTray() {
       return
     }
     showCommandPalette.value = false
-    if (payload === 'new_chat' || payload === 'models') {
+    if (payload === 'new_chat' || payload === 'models' || payload === 'connections') {
       if (router.currentRoute.value.path === '/settings' && settingsStore.hasUnsavedChanges) {
         toastStore.info('Save or discard your settings before leaving this page.')
         return
       }
-      if (payload === 'models') {
+      if (payload === 'connections') {
+        await router.push('/coding?tab=api')
+      } else if (payload === 'models') {
         await router.push('/models')
       } else if (!chat.isGenerating) {
         try {

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Windows: open Connect Tools from the tray and copy local chat settings for OpenCode, Continue, PowerShell and OpenAI-compatible clients without copying bearer tokens.
 - Windows: the native tray menu shows chat status and offers Open, Hide, New Conversation, Stop Generating, Models, Performance, Settings, Updates and Quit.
 - Windows: check for stable releases on demand in Settings → Appearance, identify local builds, and respect keyboard focus, contrast themes and reduced motion. The setup helper checks installer type, SHA-256 and Authenticode before offering to run an update.
 - Windows: optional launch at sign-in, power-aware automatic CPU threads, native title-bar theme and accent, graphics adapter and GPU backend reporting, and a PowerShell setup helper.

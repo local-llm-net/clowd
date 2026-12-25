@@ -79,6 +79,7 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
         .item(&items.new_chat)
         .item(&items.stop)
         .text("models", "&Models…")
+        .text("connections", "&Connect Tools…")
         .separator()
         .item(&items.performance)
         .text("settings", "Se&ttings…")
@@ -100,7 +101,8 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
         "stop" => {
             let _ = app.emit("tray:action", "stop");
         }
-        action @ ("new_chat" | "models" | "settings" | "performance" | "updates") => {
+        action @ ("new_chat" | "models" | "connections" | "settings" | "performance"
+        | "updates") => {
             show(app, Some(action));
         }
         "quit" => app.exit(0),

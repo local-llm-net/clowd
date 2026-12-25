@@ -104,6 +104,7 @@ nav:
       - Tools: features/tools.md
       - Voice: features/voice.md
   - Guides:
+      - OpenCode and local tools: guides/local-tools.md
       - Using with Cursor: guides/using-with-cursor.md
       - Using with Continue: guides/using-with-continue.md
       - Custom MCP server: guides/custom-mcp-server.md
