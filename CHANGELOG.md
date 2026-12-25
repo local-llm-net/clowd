@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Add Ministral 3 Instruct 3B, 8B and 14B and move the Flutter companion to [clowd-mobile](https://github.com/local-llm-net/clowd-mobile). Windows users can approve paired requests for model switching, document search, image questions, tools and desktop actions.
+
 ### Added
 - Windows preview: switch models in Chat, open external GGUFs, read replies aloud with a local voice, and ask about a picture with a compatible vision model and projector.
 - Windows preview: search the public MCP Registry from Settings and review an installed plugin before enabling it.

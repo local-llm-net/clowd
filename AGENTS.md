@@ -4,7 +4,7 @@ Guidance for coding agents (and people) working on clowd. Read `CONTRIBUTING.md`
 
 ## What this is
 
-clowd is a CPU-first desktop AI assistant: a Tauri 2 app with a Rust core and a Vue 3 frontend, built on the [mullama](https://github.com/local-llm-net/mullama) inference library. There is also a beta Flutter companion app in `mobile/`.
+clowd is a CPU-first desktop AI assistant: a Tauri 2 app with a Rust core and a Vue 3 frontend, built on the [mullama](https://github.com/local-llm-net/mullama) inference library. The beta Flutter companion is maintained in [clowd-mobile](https://github.com/local-llm-net/clowd-mobile).
 
 ## Setup
 
@@ -37,12 +37,6 @@ pip install -r documentation/requirements.txt
 cd documentation && mkdocs build --strict
 ```
 
-Mobile (`mobile/`, Flutter 3.47.5):
-
-```bash
-flutter pub get && flutter analyze && flutter test
-```
-
 Run the app locally with `cd crates/clowd-ui && cargo tauri dev` after `npm ci` in the frontend directory.
 
 ## Layout
@@ -55,7 +49,7 @@ Run the app locally with `cd crates/clowd-ui && cargo tauri dev` after `npm ci` 
 - `crates/clowd-api/`: OpenAI-, Anthropic- and Ollama-compatible API types and server.
 - `crates/clowd-audio/`: whisper.cpp speech-to-text, linked against mullama's ggml.
 - `crates/clowd-scripting/`: Rhai scripting. `crates/clowd-remote/`: LAN/Tailscale pairing and mDNS.
-- `mobile/`: Flutter companion app (beta). `documentation/`: user docs (MkDocs). `docs/`: older internal design notes.
+- `documentation/`: user docs (MkDocs). `docs/`: older internal design notes.
 
 ## Conventions
 

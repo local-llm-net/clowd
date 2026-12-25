@@ -140,6 +140,8 @@ impl StopSpec {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChatCompletionRequest {
+    #[serde(default)]
+    pub clowd_require_model: bool,
     pub model: Option<String>,
     pub messages: Vec<InputMessage>,
     pub max_tokens: Option<u32>,

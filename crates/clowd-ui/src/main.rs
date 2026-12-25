@@ -299,6 +299,8 @@ fn main() {
         .manage(app_state)
         .setup(|app| {
             #[cfg(windows)]
+            let _ = api::companion::APP.set(app.handle().clone());
+            #[cfg(windows)]
             windows_tray::setup(app)?;
             #[cfg(not(windows))]
             {

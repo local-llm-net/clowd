@@ -16,6 +16,16 @@ impl InferenceEngine {
         options: SamplingOptions,
         input: VisionInput,
     ) -> Result<mpsc::Receiver<ChatToken>> {
+        self.vision_with_bytes(turns, options, input, None).await
+    }
+
+    pub async fn vision_with_bytes(
+        &self,
+        turns: Vec<ChatTurn>,
+        options: SamplingOptions,
+        input: VisionInput,
+        image: Option<Vec<u8>>,
+    ) -> Result<mpsc::Receiver<ChatToken>> {
         let (model, templates, session) = {
             let guard = self.model.read().await;
             let loaded = guard
@@ -39,7 +49,7 @@ impl InferenceEngine {
             }
             slot.take();
             let started = Instant::now();
-            match prepare(&model, templates.as_deref(), &runtime, turns, input) {
+            match prepare(&model, templates.as_deref(), &runtime, turns, input, image) {
                 Ok((context, count, stops)) => {
                     let mut isolated = Session {
                         context,
@@ -81,6 +91,7 @@ fn prepare(
     runtime: &RuntimeOptions,
     mut turns: Vec<ChatTurn>,
     input: VisionInput,
+    image: Option<Vec<u8>>,
 ) -> std::result::Result<(Context, usize, Vec<String>), String> {
     let path = Path::new(&input.projector);
     if !path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
@@ -92,8 +103,11 @@ fn prepare(
         return Err("Select the matching mmproj GGUF from the vision model’s publisher.".into());
     }
     let projector = CString::new(input.projector).map_err(|_| "Invalid projector path")?;
-    let (width, height, pixels) =
-        clowd_core::ocr::vision_pixels(Path::new(&input.image)).map_err(|e| e.to_string())?;
+    let (width, height, pixels) = match image {
+        Some(bytes) => clowd_core::ocr::vision_pixels_from_bytes(&bytes),
+        None => clowd_core::ocr::vision_pixels(Path::new(&input.image)),
+    }
+    .map_err(|e| e.to_string())?;
     if width == 0 || height == 0 || pixels.len() != width as usize * height as usize * 3 {
         return Err("Invalid image dimensions".into());
     }

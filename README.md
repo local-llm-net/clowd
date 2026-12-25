@@ -169,7 +169,9 @@ Full integration recipes are in the [Cursor](./documentation/docs/guides/using-w
 
 ## Mobile companion (beta)
 
-Chat with the model running in Clowd from your phone. Turn on **Settings → Remote access (beta)**, choose **Local network** and/or **Tailscale**, and scan the QR code with the companion app (Flutter, iOS and Android; it lives in [`mobile/`](./mobile), being added). The phone does no inference: it talks to Clowd's OpenAI-compatible API with a per-install bearer token.
+Chat with the model running in Clowd from your phone. Turn on **Settings → Remote access (beta)**, choose **Local network** and/or **Tailscale**, and scan the QR code with [Clowd Mobile for Android and iOS](https://github.com/local-llm-net/clowd-mobile). The phone streams replies using a per-install bearer token and can read them aloud. On the Windows preview, you can also request model changes, search documents, ask about an image and open apps or websites with approval on the PC.
+
+The Models catalog includes **Ministral 3 Instruct** in 3B, 8B and 14B sizes. Start with 3B on smaller machines. [Model and projector guide](documentation/docs/features/models.md#ministral-3).
 
 <p align="center">
   <img src="docs/images/clowd-remote-access.png" alt="Clowd Settings, Remote access (beta) tab: pairing QR code, pairing link, the LAN and Tailscale addresses it encodes, Local network and Tailscale modes, and the hidden access token (addresses, link and QR blurred)" width="820" />

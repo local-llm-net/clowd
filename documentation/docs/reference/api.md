@@ -20,6 +20,22 @@ Authorization: Bearer <token>
 
 Tokens are compared in constant time. **Remote access** (Settings → Remote access, beta) always uses a token; see [Remote access & mobile companion](../guides/remote-access.md).
 
+## Windows companion preview
+
+When `GET /health` includes `"companion": 1`, the [Flutter companion](https://github.com/local-llm-net/clowd-mobile) can send authenticated JSON to `POST /v1/companion`. Remote access must be enabled. A successful response contains `{"text":"..."}`. The desktop asks for one-time approval before sharing content or performing an action. Do not retry an action automatically after a timeout.
+
+| Action | `value` |
+| --- | --- |
+| `switch` | Installed model ID from `/v1/models`. The switch applies to all clients. |
+| `documents`, `plugins`, `search` | Search query for the document index, MCP Registry or desktop browser. |
+| `tools`, `tool` | Empty for discovery; for execution, a JSON string with `name` and `arguments`. |
+| `vision` | Question. Also supply `image` as base64 JPEG, PNG or WebP (4 MiB decoded maximum). |
+| `page`, `summary`, `reader`, `browser` | Public HTTPS address. |
+| `focus` | Exact window title. |
+| `calculator`, `notepad`, `paint`, `explorer`, `folder`, `settings`, `display`, `sound` | Empty. Folder selection takes place on the PC. |
+
+`value` is limited to 2,048 UTF-8 bytes with no control characters. Chat requests can include `"clowd_require_model": true` to reject a stale named selection after a switch. The `clowd` alias follows the active model.
+
 ## OpenAI-compatible
 
 ### `POST /v1/chat/completions`

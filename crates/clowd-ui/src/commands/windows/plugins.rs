@@ -6,9 +6,9 @@ use tauri::{State, Window};
 
 #[derive(serde::Serialize)]
 pub struct Listing {
-    name: String,
-    version: String,
-    description: String,
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) description: String,
     packages: Vec<String>,
 }
 

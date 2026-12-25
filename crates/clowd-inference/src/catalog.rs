@@ -144,6 +144,25 @@ impl ModelCatalog {
             },
         ];
 
+        for (size, size_bytes, ram_gib) in [
+            (3, 2_147_023_008, 3u64),
+            (8, 5_198_911_904, 6),
+            (14, 8_239_593_024, 10),
+        ] {
+            let base = format!("Ministral-3-{size}B-Instruct-2512");
+            self.available.push(ModelInfo {
+                id: format!("ministral-3-{size}b"),
+                name: format!("Ministral 3 {size}B Instruct"),
+                hf_repo: format!("mistralai/{base}-GGUF"),
+                hf_file: format!("{base}-Q4_K_M.gguf"),
+                model_type: ModelType::Chat,
+                size_bytes,
+                ram_required: ram_gib << 30,
+                quantizations: vec!["Q4_K_M".into(), "Q5_K_M".into(), "Q8_0".into()],
+                tags: vec!["chat".into(), "mistral".into(), "multilingual".into()],
+                description: Some("Image input requires the matching BF16-mmproj GGUF.".into()),
+            });
+        }
         info!("Loaded {} available models", self.available.len());
         Ok(())
     }
@@ -225,15 +244,19 @@ impl ModelCatalog {
             .map_err(|e| ClowdError::inference(format!("Failed to list GGUF files: {}", e)))?;
 
         // Find the file matching the requested quantization
-        let gguf_file = gguf_files
+        let mut weights = gguf_files
             .iter()
+            .filter(|f| !f.filename.to_ascii_lowercase().contains("mmproj"));
+        let gguf_file = weights
+            .clone()
             .find(|f| {
-                f.filename
-                    .to_lowercase()
-                    .contains(&quantization.to_lowercase())
-                    || f.filename == model.hf_file
+                !quantization.is_empty()
+                    && f.filename
+                        .to_lowercase()
+                        .contains(&quantization.to_lowercase())
             })
-            .or_else(|| gguf_files.first())
+            .or_else(|| weights.clone().find(|f| f.filename == model.hf_file))
+            .or_else(|| weights.next())
             .ok_or_else(|| ClowdError::inference("No GGUF files found in repository"))?;
 
         info!(
@@ -370,6 +393,11 @@ mod tests {
         let mut catalog = ModelCatalog::new(temp_dir.path());
         catalog.refresh_available().await.unwrap();
         assert!(!catalog.available_models().is_empty());
+        for size in [3, 8, 14] {
+            let model = catalog.get_model(&format!("ministral-3-{size}b")).unwrap();
+            assert!(model.hf_file.ends_with("-Q4_K_M.gguf"));
+            assert!(model.ram_required > model.size_bytes);
+        }
     }
 
     #[test]

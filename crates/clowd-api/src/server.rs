@@ -148,7 +148,20 @@ impl ApiServer {
     fn build_router(&self, provider: Arc<dyn InferenceProvider>) -> Router {
         let cors = build_cors(&self.config);
 
-        let protected = Router::new()
+        let mut protected = Router::new();
+        if self
+            .config
+            .api_key
+            .as_ref()
+            .is_some_and(|key| !key.is_empty())
+        {
+            protected = protected.route(
+                "/v1/companion",
+                post(handlers::companion)
+                    .layer(axum::extract::DefaultBodyLimit::max(6 * 1024 * 1024)),
+            );
+        }
+        let protected = protected
             .route("/v1/chat/completions", post(handlers::chat_completions))
             .route("/v1/completions", post(handlers::completions))
             .route("/v1/models", get(handlers::list_models))
@@ -317,6 +330,27 @@ mod tests {
         let (status, body) = get(&router, "/v1/models", Some("s3cret")).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["data"][0]["id"], "clowd");
+    }
+
+    #[tokio::test]
+    async fn companion_requires_configured_auth() {
+        for (key, token, expected) in [
+            (None, "", StatusCode::NOT_FOUND),
+            (Some("paired"), "bad", StatusCode::UNAUTHORIZED),
+            (Some("paired"), "paired", StatusCode::BAD_REQUEST),
+        ] {
+            let router = ApiServer::new(ApiServerConfig {
+                api_key: key.map(String::from),
+                ..Default::default()
+            })
+            .build_router(Arc::new(NoModel));
+            let req = Request::post("/v1/companion")
+                .header("Authorization", format!("Bearer {token}"))
+                .header("Content-Type", "application/json")
+                .body(Body::from(r#"{"action":"vision","image":"!"}"#))
+                .unwrap();
+            assert_eq!(router.oneshot(req).await.unwrap().status(), expected);
+        }
     }
 
     #[tokio::test]

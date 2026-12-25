@@ -4,6 +4,8 @@
 //! `clowd-api` crate (it's backend-agnostic). This module just supplies an
 //! `InferenceProvider` impl wired to our inference engines.
 
+#[cfg(windows)]
+pub mod companion;
 mod provider;
 
 pub use clowd_api::{ApiServer, ApiServerConfig};

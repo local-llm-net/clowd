@@ -4,7 +4,17 @@
     Remote access is new. It is off by default, and nothing listens beyond `127.0.0.1` until you turn it on.
     Local-network traffic is not encrypted (HTTP). Use Tailscale for encrypted access, and only enable on networks you trust.
 
-Remote access lets the **Local LLM companion app** on your phone chat with the model running in Clowd on your computer, over your home or office network or from anywhere over [Tailscale](https://tailscale.com). The phone does no inference: it sends requests to Clowd's [OpenAI-compatible API](../reference/api.md) and streams the answer back. The app's source lives in the `mobile/` folder of the repository (being added).
+Remote access lets [Clowd Mobile](https://github.com/local-llm-net/clowd-mobile) chat with the model running on your computer over your local network or [Tailscale](https://tailscale.com). The phone sends requests to Clowd's [OpenAI-compatible API](../reference/api.md) and streams replies.
+
+### Windows companion preview
+
+Use the chat model picker to request a switch for all clients. The desktop asks before loading another installed model. This leaves the next-start preference unchanged. Select `clowd` to follow the current desktop model.
+
+Tap the monitor icon to request document excerpts, inspect tools, search the MCP Registry, read a public page, open a Windows app or send a single image. Approve each request on the PC. For images (JPEG, PNG or WebP up to 4 MiB), first load a vision model and choose its matching projector on the PC when prompted. Review results before inserting them into your draft. Registry and web access respect offline mode.
+
+`POST /v1/companion` uses the same bearer token as chat. Anyone holding that token can request approval. Decline unexpected prompts and rotate the token if necessary. Use Tailscale for sensitive images and documents.
+
+**Run a connected tool** takes a registered tool name and JSON arguments, for example `calculator` and `{"expression":"2+2"}`. Only the calculator is available offline. Built-in file access and raw URL fetching are excluded. Connected MCP plugins can have their own file or network access. Review the exact arguments and any side effects before approving. Install and configure plugins on the PC.
 
 ![Settings → Remote access with the pairing QR code, the pairing link, the list of addresses, Local network and Tailscale modes, and the access token (addresses, link and QR blurred)](../assets/images/clowd-remote-access.png)
 

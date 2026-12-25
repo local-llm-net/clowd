@@ -46,18 +46,20 @@ async fn swap_during_stream_and_answer_image_question() {
         .vision_stream(vec![], options.clone(), stale)
         .await
         .is_err());
+    let bytes = std::fs::read(&image).unwrap();
     let input = VisionInput {
         image,
         projector,
         model_path: vision,
     };
     let mut stream = engine
-        .vision_stream(
+        .vision_with_bytes(
             vec![ChatTurn::user(
                 "What color is this image? Answer with a single word.",
             )],
             options,
             input,
+            Some(bytes),
         )
         .await
         .unwrap();

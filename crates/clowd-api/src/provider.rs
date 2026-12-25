@@ -55,6 +55,7 @@ impl Message {
 /// defaults" (Clowd uses the user's Settings -> Inference values).
 #[derive(Debug, Clone, Default)]
 pub struct GenerationParams {
+    pub required_model: Option<String>,
     pub max_tokens: Option<u32>,
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
@@ -118,6 +119,21 @@ pub type GenerationStream = mpsc::Receiver<StreamItem>;
 /// The minimal surface the API server needs to serve the compatible endpoints.
 #[async_trait]
 pub trait InferenceProvider: Send + Sync {
+    async fn companion_enabled(&self) -> bool {
+        false
+    }
+
+    async fn companion(
+        &self,
+        _action: String,
+        _value: String,
+        _image: Option<Vec<u8>>,
+    ) -> ProviderResult<String> {
+        Err(ProviderError::InvalidRequest(
+            "Companion actions unavailable on this host.".into(),
+        ))
+    }
+
     /// Name of the currently-loaded chat model, if any. Surfaced via `/v1/models`
     /// and as the `model` field in completion responses.
     async fn loaded_model(&self) -> Option<String>;

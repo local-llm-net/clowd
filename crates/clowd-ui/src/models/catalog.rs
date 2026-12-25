@@ -315,6 +315,9 @@ pub fn get_catalog() -> Vec<CatalogModel> {
                 multilingual: true,
             },
         },
+        ministral("3", SizeTier::Medium),
+        ministral("8", SizeTier::Large),
+        ministral("14", SizeTier::XLarge),
         // Mistral 7B
         CatalogModel {
             ollama_name: "mistral:7b".to_string(),
@@ -621,6 +624,26 @@ pub fn get_models_by_type(model_type: ModelType) -> Vec<CatalogModel> {
         .collect()
 }
 
+fn ministral(size: &str, size_tier: SizeTier) -> CatalogModel {
+    CatalogModel {
+        ollama_name: format!("ministral-3:{size}b"),
+        display_name: format!("Ministral 3 {size}B Instruct"),
+        description: "Multilingual chat and code. Image input requires a matching projector."
+            .into(),
+        params: format!("{size}B"),
+        model_type: ModelType::Chat,
+        size_tier,
+        is_default: false,
+        tags: vec!["chat".into(), "mistral".into(), "multilingual".into()],
+        capabilities: ModelCapabilities {
+            coding: true,
+            multilingual: true,
+            vision: true,
+            ..Default::default()
+        },
+    }
+}
+
 /// Calculate compatibility tier based on model size and available budget
 pub fn get_compatibility(model: &CatalogModel, ram_budget: u64) -> CompatibilityTier {
     let model_ram = model.size_tier.estimated_ram();
@@ -638,6 +661,21 @@ pub fn get_compatibility(model: &CatalogModel, ram_budget: u64) -> Compatibility
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ministral_instruct_sizes() {
+        let models = get_models_by_type(ModelType::Chat);
+        for (size, tier) in [
+            (3, SizeTier::Medium),
+            (8, SizeTier::Large),
+            (14, SizeTier::XLarge),
+        ] {
+            let id = format!("ministral-3:{size}b");
+            let model = models.iter().find(|m| m.ollama_name == id).unwrap();
+            assert_eq!(model.size_tier, tier);
+            assert!(model.capabilities.multilingual && !model.is_default);
+        }
+    }
 
     #[test]
     fn test_catalog_has_defaults() {

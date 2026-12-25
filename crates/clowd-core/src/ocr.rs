@@ -143,7 +143,13 @@ pub fn vision_pixels(path: &std::path::Path) -> Result<(u32, u32, Vec<u8>)> {
     file.take(MAX + 1)
         .read_to_end(&mut data)
         .map_err(|_| ClowdError::conversion("Could not read the image"))?;
-    let mut reader = ImageReader::new(Cursor::new(&data))
+    vision_pixels_from_bytes(&data)
+}
+
+#[cfg(windows)]
+pub fn vision_pixels_from_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
+    const MAX: u64 = 12 * 1024 * 1024;
+    let mut reader = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .map_err(|_| ClowdError::conversion("Invalid image"))?;
     if data.len() as u64 > MAX

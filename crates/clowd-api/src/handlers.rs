@@ -90,7 +90,11 @@ fn to_messages(messages: &[InputMessage]) -> Vec<Message> {
 /// mobile companion) before pairing. Deliberately minimal: no model names,
 /// paths or anything secret.
 pub async fn health(State(provider): State<Arc<dyn InferenceProvider>>) -> impl IntoResponse {
-    Json(health_body(provider.is_chat_ready().await))
+    let mut body = health_body(provider.is_chat_ready().await);
+    if provider.companion_enabled().await {
+        body["companion"] = serde_json::json!(1);
+    }
+    Json(body)
 }
 
 fn health_body(model_loaded: bool) -> serde_json::Value {
@@ -157,6 +161,44 @@ pub async fn get_model(
     })
 }
 
+#[derive(serde::Deserialize)]
+pub struct CompanionRequest {
+    action: String,
+    #[serde(default)]
+    value: String,
+    image: Option<String>,
+}
+
+pub async fn companion(
+    State(provider): State<Arc<dyn InferenceProvider>>,
+    Json(request): Json<CompanionRequest>,
+) -> Response {
+    use base64::Engine;
+    if request.value.len() > 2048
+        || request.value.chars().any(char::is_control)
+        || (request.action == "vision") != request.image.is_some()
+    {
+        return ApiError::invalid_request("Invalid companion request").into_response();
+    }
+    let image = match request.image {
+        Some(data) => match base64::engine::general_purpose::STANDARD.decode(data) {
+            Ok(bytes) if !bytes.is_empty() && bytes.len() <= 4 * 1024 * 1024 => Some(bytes),
+            _ => {
+                return ApiError::invalid_request("Invalid image or larger than 4 MiB")
+                    .into_response()
+            }
+        },
+        None => None,
+    };
+    match provider
+        .companion(request.action, request.value, image)
+        .await
+    {
+        Ok(text) => Json(serde_json::json!({"text": text})).into_response(),
+        Err(e) => provider_error(e),
+    }
+}
+
 // ----- OpenAI: Chat completions -----
 
 pub async fn chat_completions(
@@ -176,6 +218,9 @@ pub async fn chat_completions(
         .unwrap_or_else(|| "clowd".to_string());
 
     let params = GenerationParams {
+        required_model: request
+            .model
+            .filter(|m| request.clowd_require_model && m != "clowd"),
         max_tokens: request.max_completion_tokens.or(request.max_tokens),
         temperature: request.temperature,
         top_p: request.top_p,
@@ -542,6 +587,7 @@ fn ollama_params(options: Option<OllamaOptions>) -> GenerationParams {
         frequency_penalty: o.frequency_penalty,
         seed: o.seed.map(|s| s as u32),
         stop: o.stop.unwrap_or_default(),
+        required_model: None,
     }
 }
 

@@ -16,6 +16,14 @@ Catalog models are pulled from the Ollama registry into mullama's shared cache (
 
 You can also drop any GGUF file into `~/.clowd/models/` and Clowd will pick it up.
 
+### Ministral 3
+
+Choose **Ministral 3 Instruct** in Models. The [Ollama tags](https://ollama.com/library/ministral-3/tags) are `ministral-3:3b`, `ministral-3:8b` and `ministral-3:14b`. For manual downloads, Mistral publishes Q4_K_M files for [3B](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF) (2.15 GB), [8B](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF) (5.20 GB) and [14B](https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF) (8.24 GB). Allow additional memory for context and image processing.
+
+For Windows image questions, select the `BF16-mmproj.gguf` from the same size and release as your model. This is a separate download. Qwen3.5 4B remains the default.
+
+The Windows CPU preview has been tested with the 3B Q4_K_M model and its BF16 projector. Image processing can take several minutes. The 8B and 14B pairs still need live validation.
+
 ## Pulling a model
 
 Click **Pull** on a catalog row. Progress is reported per-chunk; you can navigate away while it downloads. Cancelling is currently not supported (planned).

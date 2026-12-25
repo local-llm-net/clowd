@@ -88,6 +88,24 @@ fn adapt(mut inner: mpsc::Receiver<ChatToken>) -> GenerationStream {
 
 #[async_trait]
 impl InferenceProvider for AppStateProvider {
+    #[cfg(windows)]
+    async fn companion_enabled(&self) -> bool {
+        let settings = self.state.settings.read().await;
+        settings.remote.enabled && !settings.api.auth_token.trim().is_empty()
+    }
+
+    #[cfg(windows)]
+    async fn companion(
+        &self,
+        action: String,
+        value: String,
+        image: Option<Vec<u8>>,
+    ) -> ProviderResult<String> {
+        super::companion::run(&self.state, action, value, image)
+            .await
+            .map_err(ProviderError::InvalidRequest)
+    }
+
     async fn loaded_model(&self) -> Option<String> {
         self.state.loaded_model_name.read().await.clone()
     }
@@ -115,7 +133,7 @@ impl InferenceProvider for AppStateProvider {
         if let Ok(entries) = std::fs::read_dir(&self.state.models_dir) {
             for entry in entries.flatten() {
                 if let Some(name) = entry.file_name().to_str() {
-                    if name.ends_with(".gguf") {
+                    if name.ends_with(".gguf") && !name.to_ascii_lowercase().contains("mmproj") {
                         let id = name.trim_end_matches(".gguf").to_string();
                         if seen.insert(id.clone()) {
                             out.push(id);
@@ -156,6 +174,14 @@ impl InferenceProvider for AppStateProvider {
             .map(|m| ChatTurn::new(m.role, m.content))
             .collect();
         let engine = self.state.engine.read().await;
+        #[cfg(windows)]
+        if let Some(required) = params.required_model {
+            if self.state.loaded_model_name.read().await.as_ref() != Some(&required) {
+                return Err(ProviderError::InvalidRequest(
+                    "The desktop model changed. Pick the model again or select clowd.".into(),
+                ));
+            }
+        }
         let rx = engine
             .chat_stream(turns, options)
             .await

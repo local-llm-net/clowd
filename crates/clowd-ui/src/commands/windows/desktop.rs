@@ -171,9 +171,9 @@ pub async fn focus_desktop_window(window: Window, id: String, title: String) -> 
 
 #[derive(serde::Serialize)]
 pub struct Page {
-    url: String,
-    text: String,
-    links: Vec<(String, String)>,
+    pub(crate) url: String,
+    pub(crate) text: String,
+    pub(crate) links: Vec<(String, String)>,
 }
 
 #[tauri::command]
