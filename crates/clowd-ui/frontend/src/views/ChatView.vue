@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { isWindows } from '@/services/windows'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import { useChatStore } from '@/stores/chat'
@@ -84,7 +85,7 @@ const { isAtBottom, scrollToBottom, maybeStick, attach, detach } =
 
 onMounted(async () => {
   await chatStore.loadSessions()
-  await chatStore.setupListeners()
+  if (!isWindows) await chatStore.setupListeners()
   await toolsStore.refresh()
   try {
     whisperAvailable.value = await invoke<boolean>('has_whisper_model')
@@ -160,7 +161,7 @@ async function stopRecordingAndTranscribe() {
 
 onBeforeUnmount(() => {
   detach()
-  chatStore.teardownListeners()
+  if (!isWindows) chatStore.teardownListeners()
   window.removeEventListener('pointerup', onGlobalPointerUp)
 })
 

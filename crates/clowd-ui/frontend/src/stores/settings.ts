@@ -149,6 +149,7 @@ export const useSettingsStore = defineStore('settings', () => {
     isSaving,
     // Computed
     hasUnsavedChanges,
+    savedThreads: computed(() => originalData.value.inference.nThreads),
     // Actions
     setTab,
     loadSettings,

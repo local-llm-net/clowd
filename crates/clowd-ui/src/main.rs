@@ -22,9 +22,13 @@ mod models;
 mod remote;
 mod state;
 mod utils;
+#[cfg(windows)]
+mod windows_tray;
 
 use std::sync::Arc;
+#[cfg(not(windows))]
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
+#[cfg(not(windows))]
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager};
 use tokio::sync::RwLock;
@@ -294,73 +298,55 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(app_state)
         .setup(|app| {
-            // Build system tray menu
-            let show_item = MenuItemBuilder::with_id("show", "Show Clowd").build(app)?;
-            let new_chat_item =
-                MenuItemBuilder::with_id("new_chat", "New Conversation").build(app)?;
-            let separator = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItemBuilder::with_id("quit", "Quit Clowd").build(app)?;
-
-            let tray_menu = MenuBuilder::new(app)
-                .items(&[&show_item, &new_chat_item, &separator, &quit_item])
-                .build()?;
-
-            // Create system tray icon
-            // Tauri has already created the configuration-only icon.
             #[cfg(windows)]
-            let _ = app.remove_tray_by_id("main");
-            let tray = TrayIconBuilder::new()
-                .icon_templated(app.default_window_icon().unwrap().clone())
-                .menu(&tray_menu);
-            #[cfg(windows)]
-            let tray = tray.show_menu_on_left_click(false).tooltip("Clowd");
-            let _tray = tray
-                .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            #[cfg(windows)]
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
+            windows_tray::setup(app)?;
+            #[cfg(not(windows))]
+            {
+                // Build system tray menu
+                let show_item = MenuItemBuilder::with_id("show", "Show Clowd").build(app)?;
+                let new_chat_item =
+                    MenuItemBuilder::with_id("new_chat", "New Conversation").build(app)?;
+                let separator = PredefinedMenuItem::separator(app)?;
+                let quit_item = MenuItemBuilder::with_id("quit", "Quit Clowd").build(app)?;
+
+                let tray_menu = MenuBuilder::new(app)
+                    .items(&[&show_item, &new_chat_item, &separator, &quit_item])
+                    .build()?;
+
+                // Create system tray icon
+                let _tray = TrayIconBuilder::new()
+                    .icon_templated(app.default_window_icon().unwrap().clone())
+                    .menu(&tray_menu)
+                    .on_menu_event(move |app, event| match event.id().as_ref() {
+                        "show" => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
                         }
-                    }
-                    "new_chat" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            #[cfg(windows)]
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                            let _ = window.emit("tray:new-conversation", ());
+                        "new_chat" => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                                let _ = window.emit("tray:new-conversation", ());
+                            }
                         }
-                    }
-                    "quit" => {
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    #[cfg(windows)]
-                    if !matches!(
-                        event,
-                        tauri::tray::TrayIconEvent::Click {
-                            button: tauri::tray::MouseButton::Left,
-                            button_state: tauri::tray::MouseButtonState::Up,
-                            ..
+                        "quit" => {
+                            app.exit(0);
                         }
-                    ) {
-                        return;
-                    }
-                    if matches!(event, tauri::tray::TrayIconEvent::Click { .. }) {
-                        let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            #[cfg(windows)]
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if matches!(event, tauri::tray::TrayIconEvent::Click { .. }) {
+                            let app = tray.app_handle();
+                            if let Some(window) = app.get_webview_window("main") {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
                         }
-                    }
-                })
-                .build(app)?;
+                    })
+                    .build(app)?;
+            }
 
             // Override window close to minimize to tray
             if let Some(window) = app.get_webview_window("main") {
@@ -432,6 +418,8 @@ fn main() {
             // System commands
             commands::system::get_system_info,
             commands::system::get_live_stats,
+            #[cfg(windows)]
+            windows_tray::windows_tray_status,
             #[cfg(windows)]
             commands::windows::windows_desktop,
             #[cfg(windows)]

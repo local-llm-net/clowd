@@ -8,6 +8,8 @@ import { useAppStore } from '@/stores/app'
 import { useModelsStore } from '@/stores/models'
 import { useToastStore } from '@/stores/toast'
 import { isWindows, syncWindowsTheme } from '@/services/windows'
+import { useChatStore } from '@/stores/chat'
+import router from '@/router'
 import Sidebar from '@/components/layout/Sidebar.vue'
 import ToastContainer from '@/components/ui/ToastContainer.vue'
 import CommandPalette from '@/components/ui/CommandPalette.vue'
@@ -19,6 +21,47 @@ const modelsStore = useModelsStore()
 const toastStore = useToastStore()
 const showCommandPalette = ref(false)
 const unlisten: UnlistenFn[] = []
+
+async function setupWindowsTray() {
+  const chat = useChatStore()
+  await chat.setupListeners()
+  unlisten.push(chat.teardownListeners)
+  unlisten.push(await listen<string>('tray:action', async ({ payload }) => {
+    if (payload === 'stop') {
+      if (chat.isGenerating) await chat.stopGeneration()
+      return
+    }
+    showCommandPalette.value = false
+    if (payload === 'new_chat' || payload === 'models') {
+      if (router.currentRoute.value.path === '/settings' && settingsStore.hasUnsavedChanges) {
+        toastStore.info('Save or discard your settings before leaving this page.')
+        return
+      }
+      if (payload === 'models') {
+        await router.push('/models')
+      } else if (!chat.isGenerating) {
+        try {
+          await chat.createSession()
+          await router.push('/chat')
+        } catch {
+          toastStore.error('Could not start a new conversation.')
+        }
+      }
+    } else {
+      if (payload === 'updates') settingsStore.setTab('appearance')
+      if (payload === 'performance') settingsStore.setTab('inference')
+      await router.push('/settings')
+    }
+  }))
+  unlisten.push(watch(
+    [() => appStore.currentModelName, () => chat.isGenerating,
+      () => settingsStore.savedThreads, () => systemStore.liveStats.autoProfile] as const,
+    ([model, generating, manualThreads]) => {
+      void invoke('windows_tray_status', { model, generating, manualThreads }).catch(console.warn)
+    },
+    { immediate: true },
+  ))
+}
 
 // Theme: "system" follows the OS (live), "light"/"dark" force it.
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
@@ -56,7 +99,10 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
-  if (isWindows) document.documentElement.classList.add('windows-desktop')
+  if (isWindows) {
+    document.documentElement.classList.add('windows-desktop')
+    await setupWindowsTray()
+  }
   window.addEventListener('keydown', handleKeydown)
   unlisten.push(
     await listen<string>('model:loading', () => appStore.setStatus('Loading last model...')),

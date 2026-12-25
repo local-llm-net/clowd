@@ -65,8 +65,18 @@ From a source checkout, run `.\scripts\windows-setup.ps1` in 64-bit PowerShell. 
 - **Models** calculates the model budget from detected RAM. Clowd checks available memory again when loading a model. The CPU indicator measures the whole system and needs two samples.
 - **Models** lists Windows graphics adapters. **Prefer GPU** requires a GPU-enabled runtime and takes effect when a model loads. A detected adapter alone does not enable acceleration. If GPU model loading fails, Clowd retries on CPU. Developers with the Vulkan SDK and a compatible driver can build with `cargo tauri build --features mullama/vulkan` from `crates/clowd-ui`.
 - **Settings → Models** controls automatic loading of the last chat model. If the file moved, select it again in **Models**. Unload the model before moving or replacing it.
-- Closing the window keeps Clowd running. Left-click the tray icon to restore the window or right-click for **New Conversation** and **Quit Clowd**. Background chat replies taking at least ten seconds can trigger a Windows notification without message content.
+- Closing the window keeps Clowd running. Left-click the Clowd tray icon to restore the window. If the icon is hidden, expand the notification area next to the clock. Background chat replies taking at least ten seconds can trigger a Windows notification without message content.
 - If Windows PowerShell or scripting is restricted, the adapter list or Startup control may be unavailable. File permission errors can also indicate Controlled folder access; use a writable data folder.
+
+### Windows tray menu
+
+Right-click the Clowd icon to see the current model and whether a chat reply is in progress. The menu never shows message content.
+
+- **Open Clowd** restores the window. **Hide Clowd** keeps the model and background tasks active.
+- **New Conversation** opens a fresh chat when idle. **Stop Generating** cancels the current chat reply without opening the window.
+- **Models**, **Performance** and **Settings** open the corresponding controls. Performance shows the current automatic profile or the saved manual thread count. Save or discard pending settings before opening a new chat or Models.
+- **Updates** opens the update controls in Appearance. Checking GitHub requires another click.
+- **Quit Clowd** exits the application and stops its local services.
 
 ## Linux
 
