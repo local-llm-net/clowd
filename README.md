@@ -53,6 +53,8 @@ Clowd runs small language models on your Windows, macOS or Linux computer. Ask a
 
 **Folders.** Choose **Documents → Add folder**, review the files and select which ones to index. Moving or renaming an original requires separate confirmation. [Folder guide →](documentation/docs/features/documents-rag.md#adding-a-folder-on-windows)
 
+![Reviewing four sample trip documents before adding them to local search](documentation/docs/assets/images/clowd-folder.png)
+
 **Connect Tools.** Right-click the tray icon or open **Coding → API Server** for client setup. [OpenCode and other tools →](documentation/docs/guides/local-tools.md)
 
 ![Clowd’s local API running on 127.0.0.1 with the OpenCode setup selected](documentation/docs/assets/images/clowd-connections.png)
