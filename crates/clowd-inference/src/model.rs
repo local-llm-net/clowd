@@ -317,7 +317,16 @@ impl InferenceEngine {
         // Offload to the GPU only when this mullama build supports it (e.g.
         // Metal on Apple Silicon); CPU-only builds stay on the CPU.
         let n_gpu_layers = if runtime.gpu_offload && mullama::supports_gpu_offload() {
-            mullama::default_gpu_layers()
+            // mullama defaults to zero layers outside macOS, even in a
+            // Windows build with a working Vulkan or CUDA backend.
+            #[cfg(windows)]
+            {
+                -1
+            }
+            #[cfg(not(windows))]
+            {
+                mullama::default_gpu_layers()
+            }
         } else {
             0
         };
@@ -336,9 +345,25 @@ impl InferenceEngine {
         // Drop the old context before loading so its KV cache is freed first.
         self.session.lock().unwrap().take();
 
-        let async_model = AsyncModel::load_with_params(path_str.clone(), params)
-            .await
-            .map_err(|e| ClowdError::inference(format!("Failed to load model: {}", e)))?;
+        let result = AsyncModel::load_with_params(path_str.clone(), params).await;
+        #[cfg(windows)]
+        let result = match result {
+            Err(error) if n_gpu_layers != 0 => {
+                warn!("GPU load failed ({error}); retrying on CPU");
+                AsyncModel::load_with_params(
+                    path_str.clone(),
+                    mullama::ModelParams {
+                        n_gpu_layers: 0,
+                        use_mmap: runtime.use_mmap,
+                        ..Default::default()
+                    },
+                )
+                .await
+            }
+            other => other,
+        };
+        let async_model =
+            result.map_err(|e| ClowdError::inference(format!("Failed to load model: {}", e)))?;
 
         let templates = match ChatTemplates::new(async_model.model()) {
             Ok(t) => Some(Arc::new(t)),

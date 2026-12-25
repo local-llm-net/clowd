@@ -14,6 +14,7 @@ import type {
 import { useAppStore } from './app'
 import { useToastStore } from './toast'
 import { notify } from '@/services/notifications'
+import { isWindows } from '@/services/windows'
 
 // Module-level guard so listeners are only ever registered once, no matter how
 // many times a /chat view mounts. Also holds the teardown fns.
@@ -43,6 +44,7 @@ export const useChatStore = defineStore('chat', () => {
 
   // Streaming-rate tracking
   let generationStartMs = 0
+  let stopped = false
   let lastRateUpdateMs = 0
 
   // Computed
@@ -168,6 +170,7 @@ export const useChatStore = defineStore('chat', () => {
     tokensPerSecond.value = 0
     totalTokens.value = 0
     generationStartMs = performance.now()
+    stopped = false
     lastRateUpdateMs = generationStartMs
     appStore.setStatus('Generating...')
 
@@ -235,6 +238,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function stopGeneration() {
+    stopped = true
     try {
       await invoke('stop_generation')
     } catch (error) {
@@ -267,7 +271,9 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function finishGeneration(messageId: number) {
+  function finishGeneration(messageId: number, success = true) {
+    const notifyWindows = success && !stopped && isGenerating.value
+      && performance.now() - generationStartMs >= 10_000
     // Find the message by ID, or fall back to the last streaming message
     let message = messages.value.find((m) => m.id === messageId)
     if (!message) {
@@ -285,7 +291,7 @@ export const useChatStore = defineStore('chat', () => {
     appStore.setStatus('Ready')
 
     // Notify if window is not focused
-    if (!document.hasFocus()) {
+    if (!document.hasFocus() && (!isWindows || notifyWindows)) {
       notify('Response Ready', 'Your AI response is ready')
     }
   }
@@ -360,7 +366,7 @@ export const useChatStore = defineStore('chat', () => {
     unlistenFns.push(
       await listen<{ messageId: number; error: string }>('chat:error', (event) => {
         console.error('Generation error:', event.payload.error)
-        finishGeneration(event.payload.messageId)
+        finishGeneration(event.payload.messageId, false)
         appStore.setStatus('Generation failed')
         const toastStore = useToastStore()
         toastStore.error('Generation failed: ' + event.payload.error)

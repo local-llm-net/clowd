@@ -360,6 +360,12 @@ impl SettingsData {
     pub fn runtime_options(&self) -> clowd_inference::RuntimeOptions {
         let mut r = clowd_inference::RuntimeOptions::default();
         let inf = &self.inference;
+        #[cfg(windows)]
+        if inf.n_threads == 0 {
+            r.n_threads =
+                super::windows::auto_threads(r.n_threads, super::windows::conserve_power());
+            r.n_threads_batch = r.n_threads;
+        }
         if inf.n_threads > 0 {
             r.n_threads = inf.n_threads as i32;
             r.n_threads_batch = inf.n_threads as i32;
@@ -476,7 +482,11 @@ impl SettingsData {
             tracing::info!("No settings file at {}, using defaults", path.display());
             return Self::default_with_paths(data_dir);
         }
-        match std::fs::read_to_string(&path) {
+        #[cfg(windows)]
+        let contents = super::windows::retry_locked(|| std::fs::read_to_string(&path));
+        #[cfg(not(windows))]
+        let contents = std::fs::read_to_string(&path);
+        match contents {
             Ok(text) => match serde_json::from_str::<Self>(&text) {
                 Ok(mut s) => {
                     s.migrate();
@@ -513,14 +523,28 @@ impl SettingsData {
     /// Persist settings atomically: write to a temp file then rename.
     pub fn save(&self, data_dir: &Path) -> std::io::Result<()> {
         let path = Self::path_in(data_dir);
+        #[cfg(not(windows))]
         let tmp = path.with_extension("json.tmp");
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let json = serde_json::to_string_pretty(self)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, &path)?;
+        #[cfg(windows)]
+        {
+            let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+            let result = super::windows::retry_locked(|| std::fs::write(&tmp, &json))
+                .and_then(|_| super::windows::retry_locked(|| std::fs::rename(&tmp, &path)));
+            if let Err(error) = result {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(super::windows::file_error(error));
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            std::fs::write(&tmp, json)?;
+            std::fs::rename(&tmp, &path)?;
+        }
         Ok(())
     }
 }
@@ -539,6 +563,12 @@ pub async fn save_settings(
 ) -> CommandResult<()> {
     let mut settings = settings;
     settings.version = SETTINGS_VERSION;
+    // The settings form may predate a model switch or an explicit unload.
+    #[cfg(windows)]
+    {
+        settings.models.last_chat_model =
+            state.settings.read().await.models.last_chat_model.clone();
+    }
     settings
         .save(&state.data_dir)
         .map_err(|e| CommandError::internal(format!("Failed to write settings: {}", e)))?;
@@ -618,6 +648,10 @@ pub async fn apply_settings(state: &Arc<AppState>, settings: &SettingsData) -> C
 pub async fn reset_settings(state: State<'_, Arc<AppState>>) -> CommandResult<SettingsData> {
     let path = SettingsData::path_in(&state.data_dir);
     if path.exists() {
+        #[cfg(windows)]
+        super::windows::retry_locked(|| std::fs::remove_file(&path))
+            .map_err(super::windows::file_error)?;
+        #[cfg(not(windows))]
         let _ = std::fs::remove_file(&path);
     }
     let fresh = SettingsData::load_or_default(&state.data_dir);
@@ -629,6 +663,44 @@ pub async fn reset_settings(state: State<'_, Arc<AppState>>) -> CommandResult<Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn manual_windows_threads_override_power_adjustments() {
+        let mut settings = SettingsData::default();
+        settings.inference.n_threads = 4;
+        let runtime = settings.runtime_options();
+        assert_eq!((runtime.n_threads, runtime.n_threads_batch), (4, 4));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_settings_preserve_the_previous_model_and_clean_up() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut settings = SettingsData::default();
+        settings.models.last_chat_model = "first.gguf".into();
+        settings.save(&dir).unwrap();
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(SettingsData::path_in(&dir))
+            .unwrap();
+        settings.models.last_chat_model = "second.gguf".into();
+        assert!(settings.save(&dir).is_err());
+        drop(lock);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(
+            SettingsData::load_or_default(&dir).models.last_chat_model,
+            "first.gguf"
+        );
+        settings.save(&dir).unwrap();
+        assert_eq!(
+            SettingsData::load_or_default(&dir).models.last_chat_model,
+            "second.gguf"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn settings_without_remote_section_load_with_remote_off() {

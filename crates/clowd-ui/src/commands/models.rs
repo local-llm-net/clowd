@@ -147,6 +147,10 @@ pub async fn load_model_path(
     tracing::info!("Loading model: {}", model_path);
 
     let path = std::path::PathBuf::from(model_path);
+    #[cfg(windows)]
+    super::windows::retry_locked(|| std::fs::File::open(&path))
+        .map_err(super::windows::file_error)?;
+    #[cfg(not(windows))]
     if !path.exists() {
         return Err(CommandError::not_found("Model file not found"));
     }

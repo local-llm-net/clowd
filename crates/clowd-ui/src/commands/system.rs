@@ -20,13 +20,18 @@ pub struct SystemInfo {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveStats {
+    #[cfg(windows)]
+    pub auto_threads: i32,
+    #[cfg(windows)]
+    pub saving_power: bool,
     pub cpu_usage: String,
     pub ram_usage: String,
     pub storage_free: String,
 }
 
 /// Get static system information
-#[tauri::command]
+#[cfg_attr(windows, tauri::command(async))]
+#[cfg_attr(not(windows), tauri::command)]
 pub fn get_system_info() -> SystemInfo {
     let info = detect_system_info();
 
@@ -34,7 +39,10 @@ pub fn get_system_info() -> SystemInfo {
         cpu_name: info.cpu_name,
         ram_total: format_bytes(info.ram_bytes),
         ram_available: format_bytes(info.ram_available_bytes),
+        #[cfg(not(windows))]
         gpu_name: format!("{:?}", info.gpu_vendor),
+        #[cfg(windows)]
+        gpu_name: super::windows::adapters().to_owned(),
         storage_available: format_bytes(info.storage_available_bytes),
     }
 }
@@ -42,6 +50,14 @@ pub fn get_system_info() -> SystemInfo {
 /// Get live system statistics
 #[tauri::command]
 pub fn get_live_stats() -> LiveStats {
+    #[cfg(windows)]
+    static SAMPLER: std::sync::LazyLock<std::sync::Mutex<System>> =
+        std::sync::LazyLock::new(|| std::sync::Mutex::new(System::new()));
+    #[cfg(windows)]
+    let mut sys = SAMPLER.lock().unwrap_or_else(|e| e.into_inner());
+    #[cfg(windows)]
+    let first = sys.cpus().is_empty();
+    #[cfg(not(windows))]
     let mut sys = System::new();
     sys.refresh_memory();
     sys.refresh_cpu_all();
@@ -58,7 +74,23 @@ pub fn get_live_stats() -> LiveStats {
     let disks = sysinfo::Disks::new_with_refreshed_list();
     let storage_free: u64 = disks.iter().map(|d| d.available_space()).sum();
 
+    #[cfg(windows)]
+    let saving_power = super::windows::conserve_power();
     LiveStats {
+        #[cfg(windows)]
+        auto_threads: super::windows::auto_threads(
+            clowd_core::physical_cores() as i32,
+            saving_power,
+        ),
+        #[cfg(windows)]
+        saving_power,
+        #[cfg(windows)]
+        cpu_usage: if first {
+            "—".into()
+        } else {
+            format!("{}%", sys.global_cpu_usage() as u32)
+        },
+        #[cfg(not(windows))]
         cpu_usage: format!("{}%", sys.global_cpu_usage() as u32),
         ram_usage: format!("{}%", ram_percent),
         storage_free: format_bytes(storage_free),

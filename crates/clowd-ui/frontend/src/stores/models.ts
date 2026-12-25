@@ -14,6 +14,7 @@ import type {
 import { useAppStore } from './app'
 import { useToastStore } from './toast'
 import { notify } from '@/services/notifications'
+import { windowsError } from '@/services/windows'
 
 export const useModelsStore = defineStore('models', () => {
   const appStore = useAppStore()
@@ -108,7 +109,7 @@ export const useModelsStore = defineStore('models', () => {
       console.error('Failed to load model:', error)
       model.status = 'ready'
       appStore.setStatus('Failed to load model')
-      toastStore.error(`Failed to load ${model.name}`)
+      toastStore.error(windowsError(error, `Failed to load ${model.name}`))
       throw error
     } finally {
       loadingModelId.value = null

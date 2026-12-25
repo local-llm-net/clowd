@@ -10,5 +10,7 @@ pub mod settings;
 pub mod system;
 pub mod tools;
 pub mod transcribe;
+#[cfg(windows)]
+pub mod windows;
 
 // Re-export all commands for convenience

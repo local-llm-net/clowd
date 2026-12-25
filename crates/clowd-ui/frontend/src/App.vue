@@ -7,6 +7,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useAppStore } from '@/stores/app'
 import { useModelsStore } from '@/stores/models'
 import { useToastStore } from '@/stores/toast'
+import { isWindows, syncWindowsTheme } from '@/services/windows'
 import Sidebar from '@/components/layout/Sidebar.vue'
 import ToastContainer from '@/components/ui/ToastContainer.vue'
 import CommandPalette from '@/components/ui/CommandPalette.vue'
@@ -26,11 +27,18 @@ function applyTheme() {
   const dark = theme === 'dark' || (theme === 'system' && darkQuery.matches)
   document.documentElement.classList.toggle('dark', dark)
   localStorage.setItem('clowd-theme', theme)
+  if (isWindows) void syncWindowsTheme(theme).catch(console.warn)
 }
 watch(() => settingsStore.data.appearance.theme, applyTheme)
 darkQuery.addEventListener('change', applyTheme)
 
 // The backend reloads the last model in the background at startup.
+async function showRestoreError() {
+  if (!isWindows) return
+  const message = await invoke<string | null>('windows_restore_error')
+  if (message) toastStore.error(`Could not restore the last model: ${message}`)
+}
+
 async function syncLoadedModel() {
   const name = await invoke<string | null>('get_loaded_model').catch(() => null)
   appStore.setModelLoaded(!!name, name ?? undefined)
@@ -56,13 +64,18 @@ onMounted(async () => {
       appStore.setStatus('Ready')
       toastStore.success(`${e.payload} loaded`)
     }),
-    await listen<string>('model:load-failed', () => appStore.setStatus('Ready')),
+    await listen<string>('model:load-failed', () => {
+      appStore.setStatus('Ready')
+      void showRestoreError()
+    }),
   )
   await settingsStore.loadSettings()
   applyTheme()
   await syncLoadedModel()
+  void showRestoreError()
+  if (isWindows) systemStore.startStatsPolling()
   await systemStore.loadSystemInfo()
-  systemStore.startStatsPolling()
+  if (!isWindows) systemStore.startStatsPolling()
 })
 
 onUnmounted(() => {

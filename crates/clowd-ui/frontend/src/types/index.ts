@@ -15,6 +15,8 @@ export interface SystemInfo {
 }
 
 export interface LiveStats {
+  autoThreads?: number
+  savingPower?: boolean
   cpuUsage: string
   ramUsage: string
   storageFree: string

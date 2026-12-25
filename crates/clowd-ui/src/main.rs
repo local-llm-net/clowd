@@ -8,6 +8,7 @@
 // frontend event/serde contract uses look unused here. TODO: switch main.rs
 // to the library crate and drop this allow.
 #![allow(dead_code)]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 // Note: mullama declares its own #[global_allocator]; we defer to that so
 // the whole binary uses a single allocator. Don't reintroduce a local
@@ -305,18 +306,28 @@ fn main() {
                 .build()?;
 
             // Create system tray icon
-            let _tray = TrayIconBuilder::new()
+            // Tauri has already created the configuration-only icon.
+            #[cfg(windows)]
+            let _ = app.remove_tray_by_id("main");
+            let tray = TrayIconBuilder::new()
                 .icon_templated(app.default_window_icon().unwrap().clone())
-                .menu(&tray_menu)
+                .menu(&tray_menu);
+            #[cfg(windows)]
+            let tray = tray.show_menu_on_left_click(false).tooltip("Clowd");
+            let _tray = tray
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" => {
                         if let Some(window) = app.get_webview_window("main") {
+                            #[cfg(windows)]
+                            let _ = window.unminimize();
                             let _ = window.show();
                             let _ = window.set_focus();
                         }
                     }
                     "new_chat" => {
                         if let Some(window) = app.get_webview_window("main") {
+                            #[cfg(windows)]
+                            let _ = window.unminimize();
                             let _ = window.show();
                             let _ = window.set_focus();
                             let _ = window.emit("tray:new-conversation", ());
@@ -328,9 +339,22 @@ fn main() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
+                    #[cfg(windows)]
+                    if !matches!(
+                        event,
+                        tauri::tray::TrayIconEvent::Click {
+                            button: tauri::tray::MouseButton::Left,
+                            button_state: tauri::tray::MouseButtonState::Up,
+                            ..
+                        }
+                    ) {
+                        return;
+                    }
                     if matches!(event, tauri::tray::TrayIconEvent::Click { .. }) {
                         let app = tray.app_handle();
                         if let Some(window) = app.get_webview_window("main") {
+                            #[cfg(windows)]
+                            let _ = window.unminimize();
                             let _ = window.show();
                             let _ = window.set_focus();
                         }
@@ -352,6 +376,8 @@ fn main() {
             // Start the API server if it was left enabled, and reload the
             // last chat model, in the background.
             let state = app.state::<Arc<AppState>>().inner().clone();
+            #[cfg(windows)]
+            commands::windows::watch_power(state.clone());
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let settings = state.settings.read().await.clone();
@@ -380,11 +406,22 @@ fn main() {
                             }
                             Err(e) => {
                                 tracing::warn!("Could not reload last model {}: {}", last, e);
+                                #[cfg(windows)]
+                                commands::windows::remember_restore_error(e.message.clone());
                                 let _ = handle.emit("model:load-failed", e.to_string());
                             }
                         }
                     } else {
                         tracing::warn!("Last model {} no longer exists", last);
+                        #[cfg(windows)]
+                        commands::windows::remember_restore_error(
+                            "File unavailable. Select a model in Models.".into(),
+                        );
+                        #[cfg(windows)]
+                        let _ = handle.emit(
+                            "model:load-failed",
+                            "Last model unavailable. Select a model in Models.",
+                        );
                     }
                 }
             });
@@ -395,6 +432,14 @@ fn main() {
             // System commands
             commands::system::get_system_info,
             commands::system::get_live_stats,
+            #[cfg(windows)]
+            commands::windows::windows_desktop,
+            #[cfg(windows)]
+            commands::windows::windows_startup,
+            #[cfg(windows)]
+            commands::windows::windows_theme,
+            #[cfg(windows)]
+            commands::windows::windows_restore_error,
             // Settings commands
             commands::settings::get_settings,
             commands::settings::save_settings,

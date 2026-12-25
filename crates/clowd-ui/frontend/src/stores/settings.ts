@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import type { SettingsData, SettingsTab } from '@/types'
 import { defaultSettings } from '@/types/settings'
 import { useToastStore } from './toast'
+import { windowsError } from '@/services/windows'
 
 export const useSettingsStore = defineStore('settings', () => {
   // State
@@ -45,7 +46,7 @@ export const useSettingsStore = defineStore('settings', () => {
       toastStore.success('Settings saved')
     } catch (error) {
       console.error('Failed to save settings:', error)
-      toastStore.error('Failed to save settings')
+      toastStore.error(windowsError(error, 'Failed to save settings'))
       throw error
     } finally {
       isSaving.value = false
@@ -60,6 +61,8 @@ export const useSettingsStore = defineStore('settings', () => {
       originalData.value = JSON.parse(JSON.stringify(settings))
     } catch (error) {
       console.error('Failed to reset settings:', error)
+      const detail = windowsError(error, '')
+      if (detail) useToastStore().error(detail)
       throw error
     } finally {
       isLoading.value = false

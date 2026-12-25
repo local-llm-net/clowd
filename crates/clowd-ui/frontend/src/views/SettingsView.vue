@@ -3,15 +3,34 @@ import { onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useSettingsStore } from '@/stores/settings'
+import { useSystemStore } from '@/stores/system'
 import { useToolsStore } from '@/stores/tools'
 import { useToastStore } from '@/stores/toast'
 import type { McpServerEntry, SettingsTab } from '@/types'
 import HelpIcon from '@/components/ui/HelpIcon.vue'
 import RemoteAccessPanel from '@/components/settings/RemoteAccessPanel.vue'
+import { isWindows, type WindowsDesktop } from '@/services/windows'
 
 const settingsStore = useSettingsStore()
+const systemStore = useSystemStore()
 const toolsStore = useToolsStore()
 const toastStore = useToastStore()
+const desktop = ref<WindowsDesktop | null>(null)
+const changingStartup = ref(false)
+
+async function toggleStartup() {
+  if (!desktop.value || desktop.value.startup === null || changingStartup.value) return
+  changingStartup.value = true
+  const enabled = !desktop.value.startup
+  try {
+    await invoke('windows_startup', { enabled })
+    desktop.value.startup = enabled
+  } catch (error) {
+    toastStore.error(`Could not change Windows startup: ${error}`)
+  } finally {
+    changingStartup.value = false
+  }
+}
 
 const tabs: { id: SettingsTab; label: string; badge?: string }[] = [
   { id: 'inference', label: 'Performance' },
@@ -60,6 +79,11 @@ async function downloadWhisper() {
 }
 
 onMounted(async () => {
+  if (isWindows) {
+    void invoke<WindowsDesktop>('windows_desktop').then(info => {
+      desktop.value = info
+    }).catch(() => toastStore.error('Could not read Windows desktop settings'))
+  }
   await settingsStore.loadSettings()
   await toolsStore.refresh()
   whisperReady.value = await invoke<boolean>('has_whisper_model').catch(() => false)
@@ -264,7 +288,10 @@ watch(
               <div class="flex items-center gap-2">
                 <div>
                   <div class="font-medium">Prefer GPU</div>
-                  <div class="text-sm text-text-secondary">Use GPU acceleration when available</div>
+                  <div v-if="desktop" class="text-sm text-text-secondary">
+                    {{ desktop.offload ? 'GPU offload available. Reload the model to apply.' : 'CPU inference only. This runtime reports no GPU offload support.' }}
+                  </div>
+                  <div v-else class="text-sm text-text-secondary">Use GPU acceleration when available</div>
                 </div>
                 <HelpIcon text="Uses your graphics card for faster AI responses when available" />
               </div>
@@ -304,9 +331,13 @@ watch(
               <div class="flex items-center justify-between mb-2">
                 <div class="flex items-center gap-2">
                   <span class="font-medium">Threads</span>
-                  <HelpIcon text="CPU threads for generation. Auto uses one per physical performance core, which is fastest: extra hyperthreads and efficiency cores slow token generation down." />
+                  <HelpIcon v-if="isWindows" text="Auto reserves a physical core on AC power and uses half the cores on battery or in energy saver. A manual value overrides power adjustments." />
+                  <HelpIcon v-else text="CPU threads for generation. Auto uses one per physical performance core, which is fastest: extra hyperthreads and efficiency cores slow token generation down." />
                 </div>
-                <span class="text-sm text-text-secondary">{{ settingsStore.data.inference.nThreads === 0 ? 'Auto (performance cores)' : settingsStore.data.inference.nThreads }}</span>
+                <span v-if="isWindows && systemStore.liveStats.autoThreads && !settingsStore.data.inference.nThreads" class="text-sm text-text-secondary">
+                  Auto · {{ systemStore.liveStats.autoThreads }} threads · {{ systemStore.liveStats.savingPower ? 'Power saving' : 'Balanced' }}
+                </span>
+                <span v-else class="text-sm text-text-secondary">{{ settingsStore.data.inference.nThreads === 0 ? 'Auto (performance cores)' : settingsStore.data.inference.nThreads }}</span>
               </div>
               <input
                 type="range"
@@ -939,6 +970,17 @@ watch(
 
         <!-- Appearance Settings -->
         <div v-else-if="settingsStore.currentTab === 'appearance'" key="appearance" class="space-y-4">
+          <div v-if="desktop" class="card p-4 space-y-2">
+            <label class="flex items-center gap-2 font-medium">
+              <input type="checkbox" :checked="desktop.startup === true"
+                :disabled="changingStartup || desktop.startup === null" @change="toggleStartup" />
+              Start Clowd when I sign in to Windows
+            </label>
+            <p class="text-sm text-text-secondary">
+              {{ desktop.startup === null ? 'Startup folder unavailable. Check shell:startup for an existing shortcut.' : 'Applies immediately for this Windows account.' }}
+              Closing the window keeps Clowd in the tray. Right-click the icon to quit.
+            </p>
+          </div>
           <div class="card p-4 space-y-4">
             <div>
               <label class="font-medium block mb-2">Theme</label>
