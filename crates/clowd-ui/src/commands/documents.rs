@@ -17,6 +17,8 @@ use crate::state::AppState;
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentInfo {
+    #[cfg(windows)]
+    pub source: Option<String>,
     pub id: String,
     pub title: String,
     pub format: String,
@@ -48,21 +50,15 @@ pub async fn list_documents(state: State<'_, Arc<AppState>>) -> CommandResult<Ve
 
     let mut result = Vec::new();
     for doc in documents {
-        let chunks = state
-            .storage
-            .get_chunks(doc.id)
-            .map(|c| c.len() as i32)
-            .unwrap_or(0);
-
-        let preview = state.storage.get_chunks(doc.id).ok().and_then(|chunks| {
-            chunks.first().map(|c| {
-                // Truncate on a char boundary (byte slicing panics on UTF-8).
-                if c.text.chars().count() > 150 {
-                    format!("{}...", c.text.chars().take(150).collect::<String>())
-                } else {
-                    c.text.clone()
-                }
-            })
+        let sections = state.storage.get_chunks(doc.id).unwrap_or_default();
+        let chunks = sections.len() as i32;
+        let preview = sections.first().map(|c| {
+            // Truncate on a char boundary (byte slicing panics on UTF-8).
+            if c.text.chars().count() > 150 {
+                format!("{}...", c.text.chars().take(150).collect::<String>())
+            } else {
+                c.text.clone()
+            }
         });
 
         let status = match doc.status {
@@ -81,6 +77,8 @@ pub async fn list_documents(state: State<'_, Arc<AppState>>) -> CommandResult<Ve
             .unwrap_or("DOC".to_string());
 
         result.push(DocumentInfo {
+            #[cfg(windows)]
+            source: doc.source,
             id: doc.id.to_string(),
             title: doc.title,
             format,
@@ -155,9 +153,6 @@ pub async fn process_document(
     state: State<'_, Arc<AppState>>,
     file_path: String,
 ) -> CommandResult<String> {
-    use clowd_core::DocumentStatus;
-    use clowd_storage::VectorStorage;
-
     tracing::info!("Processing document: {}", file_path);
 
     let path = std::path::PathBuf::from(&file_path);
@@ -178,6 +173,12 @@ pub async fn process_document(
     );
 
     // Prepare the document (convert and chunk) with Settings -> Documents.
+    let prepared = prepare_file(&path, options(&state).await)
+        .map_err(|e| CommandError::storage(format!("Failed to prepare document: {}", e)))?;
+    store_prepared(window, state, prepared).await
+}
+
+pub(super) async fn options(state: &AppState) -> IngestionOptions {
     let mut options = IngestionOptions::default();
     {
         let c = &state.settings.read().await.chunking;
@@ -186,8 +187,15 @@ pub async fn process_document(
             (c.chunk_overlap as usize).min(options.chunking_config.chunk_size / 2);
         options.chunking_config.min_chunk_size = c.min_chunk_size as usize;
     }
-    let prepared = prepare_file(&path, options)
-        .map_err(|e| CommandError::storage(format!("Failed to prepare document: {}", e)))?;
+    options
+}
+
+pub(super) async fn store_prepared(
+    window: Window,
+    state: State<'_, Arc<AppState>>,
+    prepared: clowd_core::PreparedDocument,
+) -> CommandResult<String> {
+    use clowd_storage::VectorStorage;
 
     let doc_id = prepared.document.id;
 

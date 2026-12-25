@@ -6,6 +6,7 @@ import type { DocumentInfo, ChunkInfo, SearchResult, ProcessingProgress } from '
 import { useAppStore } from './app'
 import { useToastStore } from './toast'
 import { notify } from '@/services/notifications'
+import { isWindows } from '@/services/windows'
 
 export const useDocumentsStore = defineStore('documents', () => {
   const appStore = useAppStore()
@@ -16,6 +17,42 @@ export const useDocumentsStore = defineStore('documents', () => {
   const searchResults = ref<SearchResult[]>([])
   const isSearching = ref(false)
   const isProcessing = ref(false)
+  const batch = ref('')
+  const stopping = ref(false)
+  const summary = ref('')
+  const failures = ref<string[]>([])
+  let listening = false
+
+  async function importFolder(id: string, files: { index: number; name: string }[]) {
+    if (isProcessing.value || !files.length) return
+    isProcessing.value = true
+    stopping.value = false
+    failures.value = []
+    summary.value = ''
+    let added = 0
+    try {
+      for (const [i, file] of files.entries()) {
+        if (stopping.value) break
+        batch.value = `${i + 1} of ${files.length} · ${file.name}`
+        processingProgress.value = null
+        try {
+          await invoke('import_folder_file', { id, index: file.index })
+          added++
+        } catch (error) {
+          const reason = (error as { message?: string })?.message ?? 'Could not import'
+          failures.value.push(`${file.name}: ${reason}`)
+        }
+      }
+    } finally {
+      summary.value = `${added} added · ${failures.value.length} failed · ${files.length - added - failures.value.length} left out`
+      void invoke('close_folder', { id })
+      batch.value = ''
+      isProcessing.value = false
+      processingProgress.value = null
+      await loadDocuments()
+      useToastStore().info(summary.value)
+    }
+  }
   const processingProgress = ref<ProcessingProgress | null>(null)
   const selectedDocumentId = ref<string | null>(null)
   const selectedDocumentChunks = ref<ChunkInfo[]>([])
@@ -140,11 +177,14 @@ export const useDocumentsStore = defineStore('documents', () => {
 
   // Setup event listeners
   async function setupListeners() {
+    if (isWindows && listening) return
+    listening = true
     await listen<ProcessingProgress>('doc:progress', (event) => {
       updateProcessingProgress(event.payload)
     })
 
     await listen<{ docId: string; chunkCount: number }>('doc:complete', async (_event) => {
+      if (batch.value) return
       isProcessing.value = false
       processingProgress.value = null
       // Refresh documents to get updated status
@@ -155,6 +195,7 @@ export const useDocumentsStore = defineStore('documents', () => {
   return {
     // State
     documents,
+    importFolder, batch, stopping, summary, failures,
     searchQuery,
     searchResults,
     isSearching,

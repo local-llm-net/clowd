@@ -1,4 +1,5 @@
 //! Windows desktop integrations. No extra services or system-wide settings.
+pub mod desktop;
 mod native;
 mod profile;
 pub use native::{adapters, file_error, retry_locked};

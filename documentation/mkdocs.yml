@@ -98,6 +98,7 @@ nav:
       - Hardware: getting-started/hardware.md
   - Features:
       - Chat: features/chat.md
+      - Windows desktop: features/windows-desktop.md
       - Models: features/models.md
       - Documents & RAG: features/documents-rag.md
       - Coding & API: features/coding.md

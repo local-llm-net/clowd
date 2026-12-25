@@ -460,6 +460,24 @@ fn main() {
             commands::documents::get_document_chunks,
             commands::documents::delete_document,
             commands::documents::process_document,
+            #[cfg(windows)]
+            commands::folders::preview_folder,
+            #[cfg(windows)]
+            commands::folders::import_folder_file,
+            #[cfg(windows)]
+            commands::folders::close_folder,
+            #[cfg(windows)]
+            commands::folders::organize_file,
+            #[cfg(windows)]
+            commands::windows::desktop::desktop_open,
+            #[cfg(windows)]
+            commands::windows::desktop::desktop_windows,
+            #[cfg(windows)]
+            commands::windows::desktop::focus_desktop_window,
+            #[cfg(windows)]
+            commands::windows::desktop::desktop_suggest,
+            #[cfg(windows)]
+            commands::windows::desktop::read_public_page,
             // Search commands
             commands::search::search_documents,
             commands::search::retrieve_context,

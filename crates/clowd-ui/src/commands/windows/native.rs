@@ -17,16 +17,17 @@ unsafe extern "system" {
 }
 
 pub fn open_release_page() -> io::Result<()> {
+    shell_open("https://github.com/local-llm-net/clowd/releases/latest")
+}
+
+pub(super) fn shell_open(target: &str) -> io::Result<()> {
     use std::ptr::{null, null_mut};
-    let url: Vec<u16> = "https://github.com/local-llm-net/clowd/releases/latest\0"
-        .encode_utf16()
-        .collect();
-    // SAFETY: the fixed URL is NUL terminated. Use the user's default HTTPS
-    // handler with no arguments, custom verb or elevation.
+    let url: Vec<u16> = target.encode_utf16().chain([0]).collect();
+    // SAFETY: NUL-terminated target, no extra arguments, custom verb or elevation.
     let result = unsafe { ShellExecuteW(null_mut(), null(), url.as_ptr(), null(), null(), 1) };
     if result <= 32 {
         return Err(io::Error::other(format!(
-            "Could not open the default browser (ShellExecute: {result})."
+            "Windows could not open this item (ShellExecute: {result})."
         )));
     }
     Ok(())

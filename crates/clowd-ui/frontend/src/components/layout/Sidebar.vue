@@ -2,12 +2,14 @@
 import { useRouter, useRoute } from 'vue-router'
 import NavItem from './NavItem.vue'
 import StatusBar from './StatusBar.vue'
+import { isWindows } from '@/services/windows'
 
 const router = useRouter()
 const route = useRoute()
 
 const navItems = [
   { name: 'chat', label: 'Chat', icon: 'chat' },
+  ...(isWindows ? [{ name: 'desktop', label: 'Desktop', icon: 'desktop' }] : []),
   { name: 'coding', label: 'Coding', icon: 'code' },
   { name: 'documents', label: 'Documents', icon: 'file' },
   { name: 'models', label: 'Models', icon: 'cube' },

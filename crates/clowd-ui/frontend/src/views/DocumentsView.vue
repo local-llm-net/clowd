@@ -5,6 +5,8 @@ import { useDocumentsStore } from '@/stores/documents'
 import { useToastStore } from '@/stores/toast'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue'
+import FolderImport from '@/components/FolderImport.vue'
+import { isWindows } from '@/services/windows'
 
 const documentsStore = useDocumentsStore()
 const toastStore = useToastStore()
@@ -87,9 +89,26 @@ function cancelDelete() {
     <!-- Header -->
     <div class="flex items-center justify-between mb-4">
       <h1 class="text-xl font-semibold">Documents</h1>
-      <button class="btn-primary btn-press" @click="handleAddDocument">
-        Add Document
+      <div class="flex items-center gap-2">
+        <FolderImport v-if="isWindows" />
+        <button class="btn-primary btn-press" :disabled="!!documentsStore.batch" @click="handleAddDocument">
+          Add Document
+        </button>
+      </div>
+    </div>
+    <div v-if="documentsStore.batch" class="card p-3 mb-3 flex items-center gap-3">
+      <span class="flex-1 truncate text-sm" role="status">{{ documentsStore.batch }}</span>
+      <button class="btn-secondary" :disabled="documentsStore.stopping" @click="documentsStore.stopping = true">
+        {{ documentsStore.stopping ? 'Stopping…' : 'Stop after this file' }}
       </button>
+    </div>
+    <div v-if="documentsStore.summary" class="card p-3 mb-3 text-sm">
+      <button class="btn-ghost float-right" @click="documentsStore.summary = ''">Dismiss</button>
+      {{ documentsStore.summary }}
+      <details v-if="documentsStore.failures.length" class="max-h-32 overflow-auto">
+        <summary>Files that need attention</summary>
+        <p v-for="error in documentsStore.failures" :key="error" class="break-all">{{ error }}</p>
+      </details>
     </div>
 
     <!-- Search -->
@@ -202,6 +221,7 @@ function cancelDelete() {
                   {{ doc.format }}
                 </span>
               </div>
+              <div v-if="isWindows && doc.source" class="text-xs text-text-secondary truncate selectable" :title="doc.source">{{ doc.source }}</div>
               <div class="text-xs text-text-secondary mt-1 flex items-center gap-3">
                 <span :class="getStatusClass(doc.status)">{{ doc.status }}</span>
                 <span>{{ doc.chunks }} sections</span>
@@ -217,6 +237,7 @@ function cancelDelete() {
               </button>
               <button
                 class="btn-ghost text-sm text-error btn-press"
+                :disabled="!!documentsStore.batch"
                 @click="requestDelete(doc.id)"
               >
                 Delete
@@ -225,14 +246,14 @@ function cancelDelete() {
           </div>
         </TransitionGroup>
 
-        <div v-if="documentsStore.documents.length === 0 && !documentsStore.isLoading" class="text-center py-12 text-text-secondary animate-fadeIn">
+        <div v-if="documentsStore.documents.length === 0 && !documentsStore.isLoading && !documentsStore.batch" class="text-center py-12 text-text-secondary animate-fadeIn">
           <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-accent/10 flex items-center justify-center">
             <svg class="w-8 h-8 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
           </div>
           <h2 class="text-lg font-semibold text-text-primary mb-1">No Documents Yet</h2>
-          <p class="text-sm mb-4">Upload documents to search through them with AI</p>
+          <p class="text-sm mb-4">{{ isWindows ? 'Add a file or choose a folder to search your documents locally.' : 'Upload documents to search through them with AI' }}</p>
           <button class="btn-primary btn-press text-sm" @click="handleAddDocument">
             Add Your First Document
           </button>
@@ -244,7 +265,7 @@ function cancelDelete() {
     <ConfirmDialog
       :open="confirmDeleteOpen"
       title="Delete Document"
-      message="Are you sure you want to delete this document? This will remove it and all its indexed data. This action cannot be undone."
+      :message="isWindows ? 'Remove this document from Clowd search? The original file stays on disk.' : 'Are you sure you want to delete this document? This will remove it and all its indexed data. This action cannot be undone.'"
       confirm-label="Delete"
       :danger="true"
       @confirm="confirmDelete"

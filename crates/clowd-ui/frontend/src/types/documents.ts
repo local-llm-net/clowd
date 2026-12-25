@@ -1,6 +1,7 @@
 export type DocumentStatus = 'processing' | 'ready' | 'error'
 
 export interface DocumentInfo {
+  source?: string
   id: string
   title: string
   format: string

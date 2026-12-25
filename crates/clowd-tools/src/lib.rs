@@ -3,6 +3,8 @@
 pub mod builtin;
 pub mod mcp;
 pub mod parser;
+#[cfg(windows)]
+pub mod reader;
 pub mod registry;
 pub mod treesitter;
 
