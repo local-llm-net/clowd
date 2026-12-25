@@ -52,6 +52,29 @@
     user-select: text;
   }
 
+  .windows-desktop :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    .windows-desktop :is(button, input, select, textarea) {
+      border: 1px solid ButtonText;
+    }
+    .windows-desktop :focus-visible {
+      outline-color: Highlight;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .windows-desktop *, .windows-desktop *::before, .windows-desktop *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
   /* Custom scrollbar */
   ::-webkit-scrollbar {
     @apply w-2;

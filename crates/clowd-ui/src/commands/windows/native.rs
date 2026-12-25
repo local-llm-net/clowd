@@ -4,6 +4,52 @@ use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::OnceLock;
 
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn ShellExecuteW(
+        window: *mut std::ffi::c_void,
+        operation: *const u16,
+        file: *const u16,
+        parameters: *const u16,
+        directory: *const u16,
+        show: i32,
+    ) -> isize;
+}
+
+pub fn open_release_page() -> io::Result<()> {
+    use std::ptr::{null, null_mut};
+    let url: Vec<u16> = "https://github.com/local-llm-net/clowd/releases/latest\0"
+        .encode_utf16()
+        .collect();
+    // SAFETY: the fixed URL is NUL terminated. Use the user's default HTTPS
+    // handler with no arguments, custom verb or elevation.
+    let result = unsafe { ShellExecuteW(null_mut(), null(), url.as_ptr(), null(), null(), 1) };
+    if result <= 32 {
+        return Err(io::Error::other(format!(
+            "Could not open the default browser (ShellExecute: {result})."
+        )));
+    }
+    Ok(())
+}
+
+pub fn newer_version(installed: &str, available: &str) -> Option<bool> {
+    fn parse(version: &str) -> Option<[u32; 3]> {
+        let mut parts = version.split('.');
+        let mut result = [0; 3];
+        for value in &mut result {
+            let part = parts.next()?;
+            if !part.bytes().all(|b| b.is_ascii_digit())
+                || (part.len() > 1 && part.starts_with('0'))
+            {
+                return None;
+            }
+            *value = part.parse().ok()?;
+        }
+        parts.next().is_none().then_some(result)
+    }
+    Some(parse(available)? > parse(installed)?)
+}
+
 #[repr(C)]
 #[derive(Default)]
 struct PowerStatus {
@@ -101,6 +147,16 @@ pub fn file_error(error: io::Error) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_newer_stable_versions_are_offered() {
+        assert_eq!(newer_version("0.9.9", "0.10.0"), Some(true));
+        assert_eq!(newer_version("0.2.0", "0.2.0"), Some(false));
+        assert_eq!(newer_version("1.0.0", "0.9.9"), Some(false));
+        for bad in ["1.2", "1.2.3.4", "1.2.3-beta", "v1.2.3", "01.2.3", "1.2.+3"] {
+            assert_eq!(newer_version("0.2.0", bad), None);
+        }
+    }
 
     #[test]
     fn reserves_capacity_and_keeps_one_worker() {

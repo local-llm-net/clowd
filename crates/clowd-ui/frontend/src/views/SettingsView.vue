@@ -17,6 +17,28 @@ const toolsStore = useToolsStore()
 const toastStore = useToastStore()
 const desktop = ref<WindowsDesktop | null>(null)
 const changingStartup = ref(false)
+const checkingUpdate = ref(false)
+const release = ref<{ version: string; newer: boolean } | null>(null)
+
+async function checkForUpdate() {
+  checkingUpdate.value = true
+  release.value = null
+  try {
+    release.value = await invoke('windows_check_update')
+  } catch (error) {
+    toastStore.error(String(error))
+  } finally {
+    checkingUpdate.value = false
+  }
+}
+
+async function openReleases() {
+  try {
+    await invoke('windows_open_releases')
+  } catch (error) {
+    toastStore.error(String(error))
+  }
+}
 
 async function toggleStartup() {
   if (!desktop.value || desktop.value.startup === null || changingStartup.value) return
@@ -970,6 +992,26 @@ watch(
 
         <!-- Appearance Settings -->
         <div v-else-if="settingsStore.currentTab === 'appearance'" key="appearance" class="space-y-4">
+          <section v-if="desktop" aria-labelledby="windows-updates" class="card p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h3 id="windows-updates" class="font-medium selectable">Clowd {{ desktop.version }}<span v-if="desktop.revision"> · local build {{ desktop.revision }}</span></h3>
+              <button class="btn-secondary text-sm" :disabled="checkingUpdate || settingsStore.data.privacy.offlineMode" @click="checkForUpdate">
+                {{ checkingUpdate ? 'Checking…' : 'Check for updates' }}
+              </button>
+            </div>
+            <p v-if="settingsStore.data.privacy.offlineMode" class="text-sm text-text-secondary">
+              Offline mode is on. To check GitHub, turn it off in Privacy and save.
+            </p>
+            <template v-else>
+              <p class="text-sm text-text-secondary" role="status" :aria-busy="checkingUpdate">
+                {{ release ? (release.newer ? `Clowd ${release.version} is available.` : `No newer stable version. Latest release: ${release.version}.`) : 'Check GitHub for a stable Windows release. Updates are installed manually.' }}
+              </p>
+              <p v-if="release?.newer" class="text-sm text-text-secondary">
+                Choose the same installer type (EXE or MSI). Verify the publisher and SHA256SUMS.txt before quitting Clowd from the tray. Follow Windows security prompts.
+              </p>
+              <button class="text-sm underline" @click="openReleases">Open latest release in browser</button>
+            </template>
+          </section>
           <div v-if="desktop" class="card p-4 space-y-2">
             <label class="flex items-center gap-2 font-medium">
               <input type="checkbox" :checked="desktop.startup === true"

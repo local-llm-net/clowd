@@ -71,6 +71,8 @@ if ($exists -and $link.TargetPath -ne $env:CLOWD_PROGRAM) { throw 'A different C
 pub struct Desktop {
     startup: Option<bool>,
     offload: bool,
+    version: &'static str,
+    revision: Option<&'static str>,
 }
 
 #[tauri::command]
@@ -84,7 +86,78 @@ pub async fn windows_desktop() -> Desktop {
     Desktop {
         startup,
         offload: mullama::supports_gpu_offload(),
+        version: env!("CARGO_PKG_VERSION"),
+        revision: option_env!("CLOWD_BUILD_REVISION"),
     }
+}
+
+#[derive(serde::Serialize)]
+pub struct Release {
+    version: String,
+    newer: bool,
+}
+
+#[tauri::command]
+pub async fn windows_check_update(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+) -> Result<Release, String> {
+    if state.settings.read().await.privacy.offline_mode {
+        return Err("Offline mode is enabled in Settings → Privacy.".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        use std::io::Read;
+        #[derive(serde::Deserialize)]
+        struct GithubRelease {
+            tag_name: String,
+            draft: bool,
+            prerelease: bool,
+            assets: Vec<Asset>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Asset {
+            name: String,
+        }
+        let response =
+            ureq::get("https://api.github.com/repos/local-llm-net/clowd/releases/latest")
+                .set("User-Agent", "Clowd-Windows")
+                .timeout(std::time::Duration::from_secs(12))
+                .call()
+                .map_err(|e| format!("GitHub release check failed: {e}"))?;
+        let release: GithubRelease =
+            serde_json::from_reader(response.into_reader().take(1024 * 1024))
+                .map_err(|_| "Invalid GitHub release response.")?;
+        let version = release
+            .tag_name
+            .strip_prefix('v')
+            .ok_or("Unexpected release tag.")?;
+        let newer = native::newer_version(env!("CARGO_PKG_VERSION"), version)
+            .ok_or("Unexpected release version.")?;
+        let has = |name: &str| release.assets.iter().any(|a| a.name == name);
+        if release.draft
+            || release.prerelease
+            || !has("SHA256SUMS.txt")
+            || !has(&format!("Clowd_{version}_x64-setup.exe"))
+            || !has(&format!("Clowd_{version}_x64_en-US.msi"))
+        {
+            return Err("The Windows release is incomplete. Try again later.".to_string());
+        }
+        Ok(Release {
+            version: version.into(),
+            newer,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn windows_open_releases(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+) -> Result<(), String> {
+    if state.settings.read().await.privacy.offline_mode {
+        return Err("Offline mode is enabled in Settings → Privacy.".into());
+    }
+    native::open_release_page().map_err(|e| e.to_string())
 }
 
 #[tauri::command]

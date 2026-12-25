@@ -56,6 +56,7 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
+  if (isWindows) document.documentElement.classList.add('windows-desktop')
   window.addEventListener('keydown', handleKeydown)
   unlisten.push(
     await listen<string>('model:loading', () => appStore.setStatus('Loading last model...')),

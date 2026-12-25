@@ -1,10 +1,10 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-Check Windows prerequisites offline, install/update from GitHub, or open Windows uninstall settings.
+Check Windows prerequisites offline, check GitHub on request, or open the appropriate installer or Windows Settings.
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([ValidateSet('Check','Install','Uninstall')][string]$Action = 'Check')
+param([ValidateSet('Check','CheckForUpdates','Install','Update','Uninstall')][string]$Action = 'Check')
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Run this script on Windows.' }
@@ -50,23 +50,35 @@ else { Write-Warning 'If MSVCP140 or VCRUNTIME140 is missing, install https://ak
 $locations = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
-$installed = Get-ItemProperty $locations -ErrorAction SilentlyContinue |
-    Where-Object DisplayName -eq 'Clowd' | Select-Object -First 1
-if ($installed) { Write-Host "Installed: Clowd $($installed.DisplayVersion)" }
+$entries = @(Get-ItemProperty $locations -ErrorAction SilentlyContinue |
+    Where-Object DisplayName -eq 'Clowd')
+if ($entries.Count -gt 1) { throw 'Multiple Clowd installations found. Review Installed apps before updating.' }
+$installed = $entries | Select-Object -First 1
+$msi = $installed.WindowsInstaller -eq 1
+$format = if ($msi) { 'MSI' } else { 'EXE' }
+if ($installed) { Write-Host "Installed: Clowd $($installed.DisplayVersion) ($format)" }
+else { Write-Host 'Clowd is not installed.' }
 if ($Action -eq 'Check') { return }
-if ($installed.WindowsInstaller) { throw 'Update this MSI installation using the new MSI from https://github.com/local-llm-net/clowd/releases/latest.' }
-if (!$PSCmdlet.ShouldProcess('Clowd', 'Download and run the latest Windows installer')) { return }
+if ($Action -eq 'Update' -and !$installed) { throw 'Use -Action Install for the first installation.' }
+if (!$PSCmdlet.ShouldProcess('GitHub', 'Check the latest stable Clowd release')) { return }
 
 $base = 'https://github.com/local-llm-net/clowd/releases/download'
 $release = Invoke-RestMethod 'https://api.github.com/repos/local-llm-net/clowd/releases/latest'
 if ($release.tag_name -notmatch '^v(\d+\.\d+\.\d+)$') { throw 'Unexpected release version.' }
 $version = $Matches[1]
+$file = if ($msi) { "Clowd_${version}_x64_en-US.msi" } else { "Clowd_${version}_x64-setup.exe" }
+if ($release.draft -or $release.prerelease -or $file -cnotin $release.assets.name -or 'SHA256SUMS.txt' -cnotin $release.assets.name) {
+    throw 'The stable release does not include the expected installer and checksums.'
+}
+Write-Host "Stable release: $version ($file)"
 if ($installed -and [version]$installed.DisplayVersion -ge [version]$version) {
-    Write-Host 'Clowd is already up to date.'
+    Write-Host 'No newer stable version. Local builds can share a version with a release.'
     return
 }
+Write-Host "Release notes: https://github.com/local-llm-net/clowd/releases/tag/v$version"
+if ($Action -eq 'CheckForUpdates') { return }
 if (Get-Process clowd -ErrorAction SilentlyContinue) { throw 'Choose Quit Clowd from the tray before updating.' }
-$file = "Clowd_${version}_x64-setup.exe"
+if (!$PSCmdlet.ShouldProcess($file, 'Download and verify Windows installer')) { return }
 $sums = Invoke-RestMethod "$base/v$version/SHA256SUMS.txt"
 if ($sums -notmatch "(?m)^([a-fA-F0-9]{64}) +\*?$([regex]::Escape($file))\r?$") {
     throw 'No matching release checksum.'
@@ -77,8 +89,24 @@ try {
     $path = Join-Path $dir.FullName $file
     Invoke-WebRequest -UseBasicParsing -Uri "$base/v$version/$file" -OutFile $path
     if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $expected) { throw 'Installer checksum mismatch.' }
-    $process = Start-Process -FilePath $path -PassThru -Wait
+    $signature = Get-AuthenticodeSignature -LiteralPath $path
+    if ($signature.Status -ne 'Valid') {
+        throw "Windows signature status: $($signature.Status). Installer was not launched. Review the release in your browser."
+    }
+    $publisher = $signature.SignerCertificate.Subject
+    if (!$PSCmdlet.ShouldContinue("Run $file signed by $publisher? Verify the publisher before proceeding.", 'Clowd setup')) { return }
+    if (Get-Process clowd -ErrorAction SilentlyContinue) { throw 'Quit Clowd before installing.' }
+    if ($msi) {
+        $process = Start-Process "$env:SystemRoot\System32\msiexec.exe" -ArgumentList "/i `"$path`" /norestart" -PassThru -Wait
+    } else {
+        $process = Start-Process -FilePath $path -PassThru -Wait
+    }
+    if ($process.ExitCode -eq 3010) { Write-Warning 'Restart Windows to finish installing.'; return }
     if ($process.ExitCode -ne 0) { throw "Installer exited with code $($process.ExitCode)." }
+    $updated = Get-ItemProperty $locations -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -eq 'Clowd' -and [version]$_.DisplayVersion -ge [version]$version }
+    if (!$updated) { throw 'The new version could not be confirmed. Review Installed apps.' }
+    Write-Host "Windows reports Clowd $($updated.DisplayVersion) installed."
 } finally {
     Remove-Item -LiteralPath $dir.FullName -Recurse -Force
 }

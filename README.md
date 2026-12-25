@@ -80,7 +80,7 @@ gh attestation verify Clowd_<version>_amd64.deb -R local-llm-net/clowd
 **Unsigned builds.** The installers are not code-signed yet, so the OS warns on first launch:
 
 - macOS (Gatekeeper, "Clowd can't be opened" / "is damaged"): right-click Clowd in Applications → **Open** → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Clowd.app`.
-- Windows (SmartScreen, "Windows protected your PC"): **More info** → **Run anyway**.
+- Windows: review the download source, checksum and publisher. Respect SmartScreen and your organization’s software policy. See [Windows installation and updates](documentation/docs/getting-started/install.md#windows).
 
 ### Build from source
 

@@ -440,6 +440,10 @@ fn main() {
             commands::windows::windows_theme,
             #[cfg(windows)]
             commands::windows::windows_restore_error,
+            #[cfg(windows)]
+            commands::windows::windows_check_update,
+            #[cfg(windows)]
+            commands::windows::windows_open_releases,
             // Settings commands
             commands::settings::get_settings,
             commands::settings::save_settings,

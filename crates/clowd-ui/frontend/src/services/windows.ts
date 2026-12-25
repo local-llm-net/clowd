@@ -3,6 +3,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 export const isWindows = isTauri() && navigator.userAgent.includes('Windows NT')
 
 export interface WindowsDesktop {
+  version: string
+  revision: string | null
   startup: boolean | null
   offload: boolean
 }

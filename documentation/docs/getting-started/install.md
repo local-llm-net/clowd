@@ -34,14 +34,27 @@ The app is not notarized yet, so Gatekeeper blocks the first launch ("Clowd can'
 ## Windows
 
 1. Download the x64 `.msi` or `-setup.exe` and `SHA256SUMS.txt` from the same release. In PowerShell, run `Get-FileHash .\Clowd_<version>_x64-setup.exe` with the actual filename. Check that the SHA-256 matches the corresponding line.
-2. Double-click the verified installer. Windows may warn that the installer is unsigned. Only proceed if you trust the source.
+2. Check **Properties → Digital Signatures** and the publisher. A matching checksum detects a changed download but does not establish the publisher's identity. Current releases are unsigned. Follow Windows security prompts and your organization's policy; if a trusted signature is required, wait for a signed release.
 3. Launch Clowd from the Start menu. To update, choose **Quit Clowd** in the tray and use the same installer type as before.
+
+### Update Clowd on Windows
+
+1. Open **Settings → Appearance → Check for updates**. This contacts GitHub only when requested. Offline mode blocks both the check and the release link. No chat, model or account data is included in the request.
+2. Compare your version with the latest stable release. **Open latest release in browser** uses the default browser. Keep the same installer type (EXE or MSI) and installation scope. If unsure, run the offline check below. On managed PCs, use your organization's software deployment process.
+3. Save your work and right-click the tray icon → **Quit Clowd**. Back up your Clowd data folder to a private location while Clowd is closed. It contains chats, settings and possibly access tokens. Keep the previous trusted installer.
+4. Verify the download as above. Run the matching installer in place. Leave elevation to Windows and the installer. Avoid uninstalling first. Reopen Clowd, confirm the version in Appearance, check your conversations and try a local chat.
+
+**Local builds:** A commit on `main` does not publish a release. A local build can share a version with a published package. To identify a clean local build, set `$env:CLOWD_BUILD_REVISION = git rev-parse --short HEAD` before `cargo tauri build --bundles nsis`. The revision appears in Appearance. Use the resulting local installer to refresh a same-version EXE installation; the release checker only offers strictly newer versions.
+
+**Recovery:** If an update fails, first check **Settings → Apps → Installed apps** for the installed version. Quit Clowd before repairing or reinstalling it. If you need an older version and Windows refuses an in-place downgrade, uninstall the application through Installed apps and reinstall the previous trusted package. Preserve the current data folder separately and restore the matching pre-update backup before opening the older build. Do not overwrite newer conversations or assume an older build can read a migrated database.
 
 ### Windows setup helper
 
 From a source checkout, run `.\scripts\windows-setup.ps1` in 64-bit PowerShell. The default check runs offline and reports the OS, processor, WebView2, Visual C++ runtime and installed Clowd version. On Windows 10 version 2004 or newer it also checks AVX2. Follow any runtime download links it prints if needed.
 
-- `.\scripts\windows-setup.ps1 -Action Install` checks GitHub for the latest stable release, verifies its EXE against the release checksum and opens the installer for a new installation or upgrade. It does not build the checkout. MSI users should update using the MSI.
+- `.\scripts\windows-setup.ps1 -Action CheckForUpdates` queries GitHub for a stable release without downloading an installer. The standalone helper runs independently of the app's privacy settings. Use the default `Check` for offline operation.
+- `.\scripts\windows-setup.ps1 -Action Update` selects the existing installer type, skips equal or older versions, verifies the SHA-256 checksum and requires a valid Authenticode signature. It displays the signing identity for your approval before opening the installer. Verify the publisher independently. The helper refuses to launch unsigned packages, including the current release.
+- `.\scripts\windows-setup.ps1 -Action Install` uses the same safeguards for a first installation (EXE).
 - `.\scripts\windows-setup.ps1 -Action Uninstall` opens **Installed apps**. Select Clowd to remove it. Disable launch at sign-in first, or remove the Clowd shortcut from `shell:startup`. Models and conversations live separately in `%USERPROFILE%\.clowd` unless you set `CLOWD_HOME`.
 - Add `-WhatIf` to preview either action. Follow your organization's PowerShell script policy.
 
