@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { isWindows } from '@/services/windows'
+import { readReply, pauseSpeech, paused, speaker, stopSpeech } from '@/services/speech'
 import type { ChatMessage } from '@/types'
 import {
   renderMarkdown,
@@ -18,6 +20,8 @@ const props = defineProps<{
 }>()
 
 const bodyEl = ref<HTMLElement | null>(null)
+const voice = Symbol()
+onBeforeUnmount(() => { if (speaker.value === voice) stopSpeech() })
 
 const isUser = computed(() => props.message.role === 'user')
 const isAssistant = computed(() => props.message.role === 'assistant')
@@ -93,6 +97,13 @@ function copyMessage() {
         ></span>
       </template>
 
+      <div v-if="isWindows && isAssistant && !message.isStreaming && message.content" class="flex gap-3 mt-2 text-xs text-text-secondary">
+        <template v-if="speaker === voice">
+          <button class="hover:text-accent" @click="pauseSpeech">{{ paused ? 'Resume' : 'Pause' }}</button>
+          <button class="hover:text-accent" @click="stopSpeech">Stop reading</button>
+        </template>
+        <button v-else class="hover:text-accent" @click="bodyEl && readReply(voice, bodyEl)">Read aloud</button>
+      </div>
       <!-- Hover actions -->
       <div
         class="absolute -bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1"

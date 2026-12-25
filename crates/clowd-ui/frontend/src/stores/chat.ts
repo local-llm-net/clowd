@@ -14,7 +14,8 @@ import type {
 import { useAppStore } from './app'
 import { useToastStore } from './toast'
 import { notify } from '@/services/notifications'
-import { isWindows } from '@/services/windows'
+import { isWindows, windowsError } from '@/services/windows'
+import { useModelsStore } from './models'
 
 // Module-level guard so listeners are only ever registered once, no matter how
 // many times a /chat view mounts. Also holds the teardown fns.
@@ -129,12 +130,19 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function sendMessage() {
+    if (isWindows && useModelsStore().loadingModelId) return
     if (!inputText.value.trim() || !currentSessionId.value || isGenerating.value) {
       return
     }
 
     const content = inputText.value.trim()
     const attachments = [...pendingAttachments.value]
+    if (isWindows && attachments.some(a => a.vision)) {
+      if (attachments.length !== 1 || attachments[0].vision?.modelPath !== useModelsStore().loadedModelId) {
+        useToastStore().error('Use one picture and choose a projector for the current model.')
+        return
+      }
+    }
     inputText.value = ''
     pendingAttachments.value = []
 
@@ -184,7 +192,8 @@ export const useChatStore = defineStore('chat', () => {
         const chatAttachments: ChatAttachment[] = attachments.map(att => ({
           filePath: att.path,
           attachmentType: isImageFile(att.format) ? 'image' : 'document',
-          useVision: false, // OCR by default
+          useVision: isWindows && !!att.vision,
+          ...att.vision,
         }))
 
         // Send with attachments
@@ -227,7 +236,7 @@ export const useChatStore = defineStore('chat', () => {
       streamingMessageId.value = null
       appStore.setStatus('Generation failed')
       const toastStore = useToastStore()
-      toastStore.error('Failed to send message')
+      toastStore.error(windowsError(error, 'Failed to send message'))
     }
   }
 
@@ -297,7 +306,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function regenerateLast() {
-    if (isGenerating.value) return
+    if (isGenerating.value || (isWindows && useModelsStore().loadingModelId)) return
     // Find last user message
     let lastUser: ChatMessage | undefined
     for (let i = messages.value.length - 1; i >= 0; i--) {
@@ -309,6 +318,10 @@ export const useChatStore = defineStore('chat', () => {
     if (!lastUser) {
       const toastStore = useToastStore()
       toastStore.info('Nothing to regenerate yet')
+      return
+    }
+    if (isWindows && lastUser.content.includes('\n\n[Attachments: ')) {
+      useToastStore().info('Attach the file again to ask another question about it.')
       return
     }
     // Drop the last user message AND everything after it; sendMessage() will

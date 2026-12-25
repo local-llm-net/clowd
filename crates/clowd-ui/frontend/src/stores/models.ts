@@ -14,7 +14,8 @@ import type {
 import { useAppStore } from './app'
 import { useToastStore } from './toast'
 import { notify } from '@/services/notifications'
-import { windowsError } from '@/services/windows'
+import { isWindows, windowsError } from '@/services/windows'
+import { useChatStore } from './chat'
 
 export const useModelsStore = defineStore('models', () => {
   const appStore = useAppStore()
@@ -25,6 +26,8 @@ export const useModelsStore = defineStore('models', () => {
   const loadingModelId = ref<string | null>(null)
   const downloadingModels = ref<Map<string, DownloadProgress>>(new Map())
   const isLoading = ref(false)
+  let revision = 0
+  const external = new Map<string, ModelInfo>()
 
   // New state for model manager
   const catalog = ref<CatalogModelInfo[]>([])
@@ -69,30 +72,58 @@ export const useModelsStore = defineStore('models', () => {
 
   // Actions
   async function loadModels() {
+    const request = ++revision
     isLoading.value = true
     try {
-      models.value = await invoke<ModelInfo[]>('list_local_models')
-      // Check if any model is currently loaded
-      const loadedName = await invoke<string | null>('get_loaded_model')
-      if (loadedName) {
-        const model = models.value.find((m) => m.name === loadedName || m.id.includes(loadedName))
-        if (model) {
-          loadedModelId.value = model.id
-          model.status = 'loaded'
-          appStore.setModelLoaded(true, model.name)
+      const local = await invoke<ModelInfo[]>('list_local_models')
+      if (revision !== request) return
+      if (isWindows) {
+        for (const item of local) {
+          if (item.compatibility === 'External GGUF') external.set(item.id, item)
+        }
+        for (const item of external.values()) {
+          if (!local.some(m => m.id === item.id)) local.push({ ...item, status: 'ready' })
         }
       }
+      models.value = local
+      const current = local.find(m => m.status === 'loaded')
+      loadedModelId.value = current?.id ?? null
+      if (current) appStore.setModelLoaded(true, current.name)
     } catch (error) {
       console.error('Failed to load models:', error)
     } finally {
-      isLoading.value = false
+      if (revision === request) isLoading.value = false
+    }
+  }
+
+  async function openGguf() {
+    if (!isWindows || loadingModelId.value || useChatStore().isGenerating) return
+    const { open } = await import('@tauri-apps/plugin-dialog')
+    const id = await open({ title: 'Open a trusted chat or vision model', filters: [{name: 'GGUF model', extensions: ['gguf']}] })
+    if (typeof id !== 'string') return
+    const name = id.split(/[\\/]/).pop()?.replace(/\.gguf$/i, '') || 'GGUF'
+    if (/mmproj/i.test(name)) {
+      useToastStore().info('Open the model first. Choose its mmproj file in Chat when attaching an image.')
+      return
+    }
+    const added = !models.value.some(m => m.id === id)
+    if (added) models.value.push({ id, name, size: 'Local file', compatibility: 'External GGUF', status: 'ready' })
+    try {
+      await loadModel(id)
+      if (loadedModelId.value === id) await loadModels()
+    } finally {
+      if (added && loadedModelId.value !== id) models.value = models.value.filter(m => m.id !== id)
     }
   }
 
   async function loadModel(modelId: string) {
     const toastStore = useToastStore()
     const model = models.value.find((m) => m.id === modelId)
-    if (!model) return
+    if (!model || loadingModelId.value || modelId === loadedModelId.value) return
+    if (isWindows && useChatStore().isGenerating) {
+      toastStore.info('Finish or stop the reply before switching models.')
+      return
+    }
 
     loadingModelId.value = modelId
     model.status = 'loading'
@@ -100,6 +131,12 @@ export const useModelsStore = defineStore('models', () => {
 
     try {
       await invoke('load_model', { modelPath: modelId })
+      revision++
+      isLoading.value = false
+      for (const item of models.value) {
+        if (item.id === modelId) item.status = 'loaded'
+        else if (item.status === 'loaded') item.status = 'ready'
+      }
       loadedModelId.value = modelId
       model.status = 'loaded'
       appStore.setModelLoaded(true, model.name)
@@ -108,7 +145,7 @@ export const useModelsStore = defineStore('models', () => {
     } catch (error) {
       console.error('Failed to load model:', error)
       model.status = 'ready'
-      appStore.setStatus('Failed to load model')
+      appStore.setStatus(loadedModelId.value ? 'Ready' : 'Failed to load model')
       toastStore.error(windowsError(error, `Failed to load ${model.name}`))
       throw error
     } finally {
@@ -118,7 +155,8 @@ export const useModelsStore = defineStore('models', () => {
 
   async function unloadModel() {
     const toastStore = useToastStore()
-    if (!loadedModelId.value) return
+    if (!loadedModelId.value || loadingModelId.value || (isWindows && useChatStore().isGenerating)) return
+    loadingModelId.value = loadedModelId.value
 
     const model = models.value.find((m) => m.id === loadedModelId.value)
     const modelName = model?.name || 'Model'
@@ -126,6 +164,9 @@ export const useModelsStore = defineStore('models', () => {
 
     try {
       await invoke('unload_model')
+      revision++
+      isLoading.value = false
+      for (const item of models.value) if (item.status === 'loaded') item.status = 'ready'
       if (model) {
         model.status = 'ready'
       }
@@ -138,6 +179,8 @@ export const useModelsStore = defineStore('models', () => {
       appStore.setStatus('Failed to unload model')
       toastStore.error('Failed to unload model')
       throw error
+    } finally {
+      loadingModelId.value = null
     }
   }
 
@@ -287,6 +330,7 @@ export const useModelsStore = defineStore('models', () => {
     visionModels,
     // Actions
     loadModels,
+    openGguf,
     loadModel,
     unloadModel,
     downloadModel,

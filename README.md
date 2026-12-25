@@ -30,7 +30,7 @@
 
 Clowd runs small language models on your Windows, macOS or Linux computer. Ask a question, find information in a PDF, or use the same model in your editor. **No account or dedicated GPU is required.** After downloading a model, you can chat and search local documents offline.
 
-> **Windows preview:** The Desktop page, folder review, expanded tray menu and Connect Tools are available in the [development branch](https://github.com/local-llm-net/clowd/tree/feat/windows-document-folders). The v0.2.0 release predates these features. See the [Windows desktop guide](documentation/docs/features/windows-desktop.md) and [changelog](CHANGELOG.md).
+> **Windows preview:** The v0.2.0 release predates the Desktop page, folder review, expanded tray menu and Connect Tools. This development build also adds [model switching, read-aloud and image questions](documentation/docs/features/chat.md#switch-models-on-windows). See the [changelog](CHANGELOG.md).
 
 ## Highlights
 
@@ -212,11 +212,13 @@ Rust workspace, Tauri 2 shell, Vue 3 + Pinia frontend, Tailwind theme.
 
 - [x] Streaming chat, RAG, local API server
 - [x] MCP tool calling, built-in web search
-- [ ] Multi-model swap without restart
-- [ ] Voice-out (TTS)
-- [ ] Vision models (LLaVA / Qwen-VL)
+- [x] Switch the active chat model without restarting (Windows preview)
+- [x] Read replies aloud with a local Windows voice (Windows preview)
+- [x] Ask about a single image with a local vision GGUF and matching projector (Windows preview)
+- [ ] Validate additional LLaVA and Qwen-VL model/projector pairs
 - [x] Mobile companion app (beta)
-- [ ] Plugin marketplace
+- [x] [Browse the MCP Registry](documentation/docs/guides/custom-mcp-server.md#find-plugins-on-windows) and connect installed tools (Windows preview)
+- [ ] Plugin marketplace with managed installation and updates
 
 ## Contributing
 

@@ -9,6 +9,7 @@ import { useToastStore } from '@/stores/toast'
 import type { McpServerEntry, SettingsTab } from '@/types'
 import HelpIcon from '@/components/ui/HelpIcon.vue'
 import RemoteAccessPanel from '@/components/settings/RemoteAccessPanel.vue'
+import PluginDirectory from '@/components/settings/PluginDirectory.vue'
 import { isWindows, type WindowsDesktop } from '@/services/windows'
 
 const settingsStore = useSettingsStore()
@@ -132,6 +133,10 @@ function saveServer() {
     return
   }
   const list = [...settingsStore.data.tools.mcpServers]
+  if (isWindows && list.some((s, i) => i !== editingIndex.value && s.name === editingServer.value?.name)) {
+    toastStore.error('Choose a unique name for this MCP server.')
+    return
+  }
   if (editingIndex.value !== null) {
     list[editingIndex.value] = editingServer.value
   } else {
@@ -902,6 +907,7 @@ watch(
             </div>
           </div>
 
+          <PluginDirectory v-if="isWindows" :offline="settingsStore.data.privacy.offlineMode" @review="openServerModal" />
           <div class="card p-4 space-y-3">
             <div class="flex items-center justify-between">
               <div>
@@ -1149,6 +1155,7 @@ watch(
           </div>
         </div>
 
+        <p v-if="isWindows" class="text-sm text-warning">Test runs this program immediately, even when disabled. Enabled programs run with your Windows account permissions when tools load.</p>
         <div class="flex items-center gap-2">
           <input
             id="server-enabled"

@@ -2,6 +2,14 @@
 
 Clowd is an [MCP](https://modelcontextprotocol.io) client. Any executable that speaks the MCP stdio JSON-RPC protocol works.
 
+## Find plugins on Windows
+
+In the Windows preview, go to **Settings → Tools → Browse MCP plugins**. Search sends your keywords to the public MCP Registry when online. Clowd shows up to 20 current stdio listings from the first 50 results. The registry provides descriptions and package identifiers. A listing does not guarantee that a program is trustworthy.
+
+Install the tool separately after checking its source and publisher. **Connect installed app…** opens a Windows picker for an executable and prepares a disabled entry. Review its path and add the arguments its publisher documents. For tools that require an interpreter, use **Add** to configure the executable and arguments manually.
+
+**Test** runs the selected program immediately, even for a disabled entry. Enable only trusted programs, save the entry and save your settings. Choose **Apply changes (reload)** to reconnect your tools. These programs run with your account permissions and may use the network or access files independently of Clowd.
+
 ## The basics
 
 MCP servers communicate with the client over their **stdin/stdout** as line-delimited JSON-RPC 2.0. Clowd:

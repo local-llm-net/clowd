@@ -129,6 +129,50 @@ pub fn ocr_image(image_bytes: &[u8]) -> Result<String> {
     ocr_dynamic_image(engine, &img)
 }
 
+/// Decode an explicitly attached picture into bounded RGB pixels for mtmd.
+#[cfg(windows)]
+pub fn vision_pixels(path: &std::path::Path) -> Result<(u32, u32, Vec<u8>)> {
+    use std::io::Read;
+    const MAX: u64 = 12 * 1024 * 1024;
+    let file =
+        std::fs::File::open(path).map_err(|_| ClowdError::conversion("Cannot open the image"))?;
+    if !file.metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX) {
+        return Err(ClowdError::conversion("Choose an image up to 12 MiB"));
+    }
+    let mut data = Vec::new();
+    file.take(MAX + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| ClowdError::conversion("Could not read the image"))?;
+    let mut reader = ImageReader::new(Cursor::new(&data))
+        .with_guessed_format()
+        .map_err(|_| ClowdError::conversion("Invalid image"))?;
+    if data.len() as u64 > MAX
+        || !matches!(
+            reader.format(),
+            Some(image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP)
+        )
+    {
+        return Err(ClowdError::conversion(
+            "Choose a PNG, JPEG or WebP image up to 12 MiB",
+        ));
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader
+        .decode()
+        .map_err(|_| ClowdError::conversion("Could not decode image. Try a smaller picture."))?;
+    let pixels = if img.width().max(img.height()) > 1024 {
+        img.thumbnail(1024, 1024)
+    } else {
+        img
+    }
+    .into_rgb8();
+    Ok((pixels.width(), pixels.height(), pixels.into_raw()))
+}
+
 /// Perform OCR on a DynamicImage.
 fn ocr_dynamic_image(engine: &OcrEngine, img: &DynamicImage) -> Result<String> {
     // Convert to RGB8

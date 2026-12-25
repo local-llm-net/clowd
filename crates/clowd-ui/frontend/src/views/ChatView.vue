@@ -4,6 +4,8 @@ import { isWindows } from '@/services/windows'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import { useChatStore } from '@/stores/chat'
+import { useModelsStore } from '@/stores/models'
+import { stopSpeech } from '@/services/speech'
 import { useToolsStore } from '@/stores/tools'
 import { useToastStore } from '@/stores/toast'
 import { useAppStore } from '@/stores/app'
@@ -14,6 +16,7 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import type { Attachment } from '@/types'
 
 const chatStore = useChatStore()
+const models = useModelsStore()
 const toolsStore = useToolsStore()
 const toastStore = useToastStore()
 const appStore = useAppStore()
@@ -84,6 +87,7 @@ const { isAtBottom, scrollToBottom, maybeStick, attach, detach } =
   useAutoScroll(messagesContainer, 100)
 
 onMounted(async () => {
+  if (isWindows) void models.loadModels()
   await chatStore.loadSessions()
   if (!isWindows) await chatStore.setupListeners()
   await toolsStore.refresh()
@@ -179,6 +183,7 @@ watch(
 watch(
   () => chatStore.currentSessionId,
   async () => {
+    if (isWindows) stopSpeech()
     await nextTick()
     scrollToBottom('auto')
   }
@@ -198,7 +203,7 @@ async function openFilePicker() {
     if (selected) {
       const files = Array.isArray(selected) ? selected : [selected]
       for (const filePath of files) {
-        const name = filePath.split('/').pop() || filePath.split('\\').pop() || 'file'
+        const name = filePath.split(/[\\/]/).pop() || 'file'
         const ext = name.split('.').pop()?.toLowerCase() || ''
         const attachment: Attachment = { path: filePath, name, size: 'N/A', format: ext }
         chatStore.addAttachment(attachment)
@@ -207,6 +212,30 @@ async function openFilePicker() {
   } catch (error) {
     console.error('Failed to open file picker:', error)
   }
+}
+
+async function chooseProjector(att: Attachment) {
+  const modelPath = models.loadedModelId
+  if (!modelPath) return
+  try {
+    const projector = await openFileDialog({
+      title: 'Select the matching mmproj GGUF for this model',
+      filters: [{ name: 'Vision projector', extensions: ['gguf'] }],
+    })
+    if (!projector || typeof projector !== 'string') return
+    if (!/mmproj.*\.gguf$/i.test(projector.split(/[\\/]/).pop() ?? '') || projector === modelPath) {
+      toastStore.error('Choose the matching mmproj GGUF, separate from the chat model.')
+      return
+    }
+    att.vision = { projector, modelPath }
+  } catch { toastStore.error('Could not choose a projector.') }
+}
+
+async function swap(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const next = select.value
+  select.value = models.loadedModelId ?? ''
+  if (next) await models.loadModel(next).catch(() => {})
 }
 
 function formatAttachmentName(name: string): string {
@@ -344,7 +373,17 @@ function onKeydown(e: KeyboardEvent) {
     </div>
 
     <!-- Chat Area -->
-    <div class="flex-1 flex flex-col relative">
+    <div class="flex-1 flex flex-col relative min-w-0">
+      <div v-if="isWindows && models.models.length" class="flex flex-wrap gap-2 items-center px-4 py-2 border-b border-border text-xs">
+        <label for="chat-model">Chat model</label>
+        <select id="chat-model" class="input max-w-[50%] text-xs" :value="models.loadedModelId ?? ''"
+          :disabled="!!models.loadingModelId || chatStore.isGenerating || models.isLoading" @change="swap">
+          <option value="" disabled>Choose a model</option>
+          <option v-for="model in models.models" :key="model.id" :value="model.id" :title="model.id">{{ model.name }} · {{ model.size }}</option>
+        </select>
+        <span role="status" class="text-text-secondary">{{ models.loadingModelId ? 'Changing model…' : 'Shared by chat and local API' }}</span>
+        <router-link class="text-accent ml-auto" to="/models">Manage models</router-link>
+      </div>
       <!-- No model yet: point to the Models tab -->
       <div
         v-if="!appStore.modelLoaded"
@@ -426,6 +465,12 @@ function onKeydown(e: KeyboardEvent) {
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="getAttachmentIcon(att.format)" />
             </svg>
             <span class="text-text-primary">{{ formatAttachmentName(att.name) }}</span>
+            <template v-if="isWindows && ['jpg','jpeg','png','webp'].includes(att.format)">
+              <button class="text-xs text-accent" :disabled="!models.loadedModelId || !!models.loadingModelId" @click="chooseProjector(att)">
+                {{ att.vision ? 'Change projector' : 'Use vision…' }}
+              </button>
+              <button v-if="att.vision" class="text-xs" @click="att.vision = undefined">Use OCR</button>
+            </template>
             <button
               class="text-text-secondary hover:text-error transition-colors"
               @click="chatStore.removeAttachment(att.path)"
@@ -435,6 +480,11 @@ function onKeydown(e: KeyboardEvent) {
               </svg>
             </button>
           </div>
+          <p v-if="isWindows && chatStore.pendingAttachments.some(a => ['jpg','jpeg','png','webp'].includes(a.format))" class="w-full text-xs text-text-secondary break-all">
+            {{ chatStore.pendingAttachments.some(a => a.vision)
+              ? `Vision · ${chatStore.pendingAttachments.find(a => a.vision)?.vision?.projector.split(/[\\/]/).pop()} · One image per message.`
+              : 'OCR reads text. For pictures, load a vision model and choose its matching mmproj GGUF.' }}
+          </p>
         </div>
 
         <div class="flex items-center gap-2 mb-2 min-h-[20px]">
@@ -527,7 +577,7 @@ function onKeydown(e: KeyboardEvent) {
           <button
             v-else
             class="btn-primary btn-press"
-            :disabled="!chatStore.hasActiveSession || !chatStore.inputText.trim()"
+            :disabled="!chatStore.hasActiveSession || !chatStore.inputText.trim() || (isWindows && !!models.loadingModelId)"
             @click="handleSend"
           >
             Send

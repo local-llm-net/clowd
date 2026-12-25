@@ -1,7 +1,9 @@
 //! Windows desktop integrations. No extra services or system-wide settings.
 pub mod desktop;
 mod native;
+pub mod plugins;
 mod profile;
+pub mod speech;
 pub use native::{adapters, file_error, retry_locked};
 use std::sync::{LazyLock, Mutex};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};

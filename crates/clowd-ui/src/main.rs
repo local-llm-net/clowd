@@ -478,6 +478,10 @@ fn main() {
             commands::windows::desktop::desktop_suggest,
             #[cfg(windows)]
             commands::windows::desktop::read_public_page,
+            #[cfg(windows)]
+            commands::windows::speech::read_aloud,
+            #[cfg(windows)]
+            commands::windows::plugins::search_plugins,
             // Search commands
             commands::search::search_documents,
             commands::search::retrieve_context,

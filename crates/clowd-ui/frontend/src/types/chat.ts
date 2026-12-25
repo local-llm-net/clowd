@@ -22,6 +22,7 @@ export interface ChatMessage {
 }
 
 export interface Attachment {
+  vision?: { projector: string; modelPath: string }
   path: string
   name: string
   size: string
@@ -32,6 +33,8 @@ export interface Attachment {
 export type AttachmentType = 'document' | 'image'
 
 export interface ChatAttachment {
+  projector?: string
+  modelPath?: string
   filePath: string
   attachmentType: AttachmentType
   useVision: boolean

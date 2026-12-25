@@ -18,6 +18,9 @@ use std::time::Instant;
 use tokio::sync::{mpsc, RwLock};
 use tracing::{debug, info, warn};
 
+#[cfg(windows)]
+pub mod vision;
+
 /// Token received during streaming generation.
 #[derive(Debug, Clone)]
 pub struct ChatToken {
@@ -210,7 +213,15 @@ pub struct LoadedModel {
     pub name: String,
     /// The model's Jinja chat templates (None if it has none / failed to parse).
     templates: Option<Arc<ChatTemplates>>,
+    // Streams retain the cache belonging to their own weights across a swap.
+    session: Arc<Mutex<Option<Session>>>,
 }
+
+type ModelSnapshot = (
+    Arc<Model>,
+    Option<Arc<ChatTemplates>>,
+    Arc<Mutex<Option<Session>>>,
+);
 
 /// Persistent llama.cpp context plus the tokens currently in its KV cache.
 struct Session {
@@ -240,8 +251,6 @@ fn has_recurrent_state(model: &Model) -> bool {
 pub struct InferenceEngine {
     /// Currently loaded model.
     model: Arc<RwLock<Option<LoadedModel>>>,
-    /// Reusable context for the loaded model (one generation at a time).
-    session: Arc<Mutex<Option<Session>>>,
     /// Runtime options applied to new contexts.
     runtime: Arc<Mutex<RuntimeOptions>>,
     /// System information for resource management.
@@ -253,7 +262,6 @@ impl InferenceEngine {
     pub fn new() -> Self {
         Self {
             model: Arc::new(RwLock::new(None)),
-            session: Arc::new(Mutex::new(None)),
             runtime: Arc::new(Mutex::new(RuntimeOptions::default())),
             system_info: detect_system_info(),
         }
@@ -355,8 +363,13 @@ impl InferenceEngine {
         info!("Loading model: {}", path_str);
         let started = Instant::now();
 
-        // Drop the old context before loading so its KV cache is freed first.
-        self.session.lock().unwrap().take();
+        // Release an idle cache to reduce peak RAM. An active stream keeps
+        // its own context, and failed loads leave the previous weights usable.
+        if let Some(old) = self.model.read().await.as_ref() {
+            if let Ok(mut idle) = old.session.try_lock() {
+                idle.take();
+            }
+        }
 
         let result = AsyncModel::load_with_params(path_str.clone(), params).await;
         #[cfg(windows)]
@@ -400,6 +413,7 @@ impl InferenceEngine {
             path: path_str.clone(),
             name,
             templates,
+            session: Arc::new(Mutex::new(None)),
         });
 
         info!(
@@ -444,10 +458,9 @@ impl InferenceEngine {
         turns: Vec<ChatTurn>,
         options: SamplingOptions,
     ) -> Result<mpsc::Receiver<ChatToken>> {
-        let (model, templates) = self.current_model().await?;
+        let (model, templates, session) = self.current_model().await?;
         let runtime = self.runtime_options();
         let (tx, rx) = mpsc::channel::<ChatToken>(64);
-        let session = self.session.clone();
 
         tokio::task::spawn_blocking(move || {
             let n_ctx = effective_n_ctx(&model, &runtime);
@@ -487,10 +500,9 @@ impl InferenceEngine {
         prompt: &str,
         options: SamplingOptions,
     ) -> Result<mpsc::Receiver<ChatToken>> {
-        let (model, _) = self.current_model().await?;
+        let (model, _, session) = self.current_model().await?;
         let runtime = self.runtime_options();
         let (tx, rx) = mpsc::channel::<ChatToken>(64);
-        let session = self.session.clone();
         let prompt = prompt.to_string();
 
         tokio::task::spawn_blocking(move || {
@@ -573,7 +585,6 @@ impl InferenceEngine {
 
     /// Unload the current model and free its context.
     pub async fn unload(&self) {
-        self.session.lock().unwrap().take();
         let mut model_guard = self.model.write().await;
         if model_guard.take().is_some() {
             info!("Model unloaded");
@@ -590,12 +601,16 @@ impl InferenceEngine {
         self.model.clone()
     }
 
-    async fn current_model(&self) -> Result<(Arc<Model>, Option<Arc<ChatTemplates>>)> {
+    async fn current_model(&self) -> Result<ModelSnapshot> {
         let guard = self.model.read().await;
         let loaded = guard
             .as_ref()
             .ok_or_else(|| ClowdError::inference("No model loaded"))?;
-        Ok((loaded.inner.model().clone(), loaded.templates.clone()))
+        Ok((
+            loaded.inner.model().clone(),
+            loaded.templates.clone(),
+            loaded.session.clone(),
+        ))
     }
 }
 
@@ -991,6 +1006,31 @@ fn run_generation(
     session.tokens.extend_from_slice(&prompt[reuse..]);
     let prompt_ms = prompt_started.elapsed().as_secs_f64() * 1000.0;
 
+    sample_reply(
+        session,
+        model,
+        extra_stops,
+        options,
+        tx,
+        prompt.len(),
+        reuse,
+        prompt_ms,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_reply(
+    session: &mut Session,
+    model: &Arc<Model>,
+    extra_stops: Vec<String>,
+    options: SamplingOptions,
+    tx: &mpsc::Sender<ChatToken>,
+    prompt_tokens: usize,
+    reuse: usize,
+    prompt_ms: f64,
+) {
+    let n_ctx = session.context.n_ctx() as usize;
+
     let sampler_params = SamplerParams {
         temperature: options.temperature,
         top_k: options.top_k,
@@ -1019,9 +1059,7 @@ fn run_generation(
     stops.sort();
     stops.dedup();
 
-    let max_new = options
-        .max_tokens
-        .min(n_ctx.saturating_sub(session.tokens.len()));
+    let max_new = options.max_tokens.min(n_ctx.saturating_sub(prompt_tokens));
     let gen_started = Instant::now();
     let mut completion_tokens = 0usize;
     let mut raw: Vec<u8> = Vec::new(); // undecoded UTF-8 tail
@@ -1082,8 +1120,8 @@ fn run_generation(
 
     let generation_ms = gen_started.elapsed().as_secs_f64() * 1000.0;
     let stats = GenerationStats {
-        prompt_tokens: prompt.len(),
-        prompt_evaluated: prompt.len() - reuse,
+        prompt_tokens,
+        prompt_evaluated: prompt_tokens - reuse,
         completion_tokens,
         prompt_ms,
         generation_ms,

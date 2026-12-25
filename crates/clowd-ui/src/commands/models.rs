@@ -44,7 +44,7 @@ pub struct ModelInfo {
 #[tauri::command]
 pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult<Vec<ModelInfo>> {
     let mut models = Vec::new();
-    let loaded_name = state.loaded_model_name.read().await.clone();
+    let active = state.engine.read().await.loaded_model_path().await;
 
     for entry in WalkDir::new(&state.models_dir)
         .into_iter()
@@ -55,10 +55,11 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
             if let Some(name) = path.file_stem().and_then(|n| n.to_str()) {
                 let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
 
-                let is_loaded = loaded_name
-                    .as_ref()
-                    .map(|n| n == name || path.to_string_lossy().contains(n))
-                    .unwrap_or(false);
+                #[cfg(windows)]
+                if name.to_ascii_lowercase().contains("mmproj") {
+                    continue;
+                }
+                let is_loaded = active.as_deref().map(std::path::Path::new) == Some(path);
 
                 models.push(ModelInfo {
                     id: path.to_string_lossy().to_string(),
@@ -91,7 +92,7 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
             let size = std::fs::metadata(&cached.gguf_path)
                 .map(|m| m.len())
                 .unwrap_or(0);
-            let is_loaded = loaded_name.as_deref() == Some(name.as_str());
+            let is_loaded = active.as_ref() == Some(&id);
             models.push(ModelInfo {
                 id,
                 name,
@@ -107,6 +108,18 @@ pub async fn list_local_models(state: State<'_, Arc<AppState>>) -> CommandResult
         }
     }
 
+    #[cfg(windows)]
+    if let Some(id) = active.filter(|id| !models.iter().any(|m| &m.id == id)) {
+        let path = std::path::Path::new(&id);
+        models.push(ModelInfo {
+            name: model_display_name(path),
+            size: format_file_size(path.metadata().map(|m| m.len()).unwrap_or(0)),
+            compatibility: "External GGUF".into(),
+            status: ModelStatus::Loaded,
+            download_progress: None,
+            id,
+        });
+    }
     Ok(models)
 }
 
@@ -148,6 +161,15 @@ pub async fn load_model_path(
 
     let path = std::path::PathBuf::from(model_path);
     #[cfg(windows)]
+    if path
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains("mmproj"))
+    {
+        return Err(CommandError::invalid_input(
+            "Load the chat GGUF first. Choose its mmproj file when attaching an image.",
+        ));
+    }
+    #[cfg(windows)]
     super::windows::retry_locked(|| std::fs::File::open(&path))
         .map_err(super::windows::file_error)?;
     #[cfg(not(windows))]
@@ -158,14 +180,12 @@ pub async fn load_model_path(
 
     // Apply the current runtime settings before loading (mmap / GPU).
     let runtime = state.settings.read().await.runtime_options();
-    {
-        let engine = state.engine.write().await;
-        engine.set_runtime_options(runtime);
-        engine
-            .load_model(&path)
-            .await
-            .map_err(|e| CommandError::inference(e.to_string()))?;
-    }
+    let engine = state.engine.write().await;
+    engine.set_runtime_options(runtime);
+    engine
+        .load_model(&path)
+        .await
+        .map_err(|e| CommandError::inference(e.to_string()))?;
 
     *state.model_loaded.write().await = true;
     *state.loaded_model_name.write().await = Some(model_name.clone());
@@ -198,7 +218,8 @@ pub async fn unload_model(state: State<'_, Arc<AppState>>) -> CommandResult<()> 
     tracing::info!("Unloading model");
 
     // Free the weights and the KV cache now rather than on the next load.
-    state.engine.read().await.unload().await;
+    let engine = state.engine.write().await;
+    engine.unload().await;
     *state.model_loaded.write().await = false;
     *state.loaded_model_name.write().await = None;
 

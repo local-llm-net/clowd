@@ -38,6 +38,10 @@ pub struct ChatAttachment {
     /// For images: use vision model instead of OCR (if available)
     #[serde(default)]
     pub use_vision: bool,
+    #[cfg(windows)]
+    pub projector: Option<String>,
+    #[cfg(windows)]
+    pub model_path: Option<String>,
 }
 
 /// Context extracted from an attachment
@@ -246,8 +250,11 @@ fn spawn_generation(
     mut turns: Vec<ChatTurn>,
     options: SamplingOptions,
     max_tool_turns: usize,
+    #[cfg(windows)] mut vision: Option<clowd_inference::model::vision::VisionInput>,
 ) {
     tokio::spawn(async move {
+        #[cfg(windows)]
+        let image_turn = vision.is_some();
         let mut combined_response = String::new();
 
         for turn in 0..max_tool_turns {
@@ -256,6 +263,15 @@ fn spawn_generation(
 
             let rx = {
                 let engine = state.engine.read().await;
+                #[cfg(windows)]
+                if let Some(input) = vision.take() {
+                    engine
+                        .vision_stream(turns.clone(), options.clone(), input)
+                        .await
+                } else {
+                    engine.chat_stream(turns.clone(), options.clone()).await
+                }
+                #[cfg(not(windows))]
                 engine.chat_stream(turns.clone(), options.clone()).await
             };
             let mut rx = match rx {
@@ -329,6 +345,10 @@ fn spawn_generation(
             }
 
             // Tool calls: execute and feed the results back as the next turn.
+            #[cfg(windows)]
+            if image_turn {
+                break;
+            }
             let calls = clowd_tools::parse_tool_calls(&turn_text);
             if calls.is_empty() {
                 break;
@@ -475,6 +495,8 @@ pub async fn send_message(
         turns,
         options,
         max_tool_turns,
+        #[cfg(windows)]
+        None,
     );
     Ok(assistant_position)
 }
@@ -509,7 +531,7 @@ async fn process_attachment(
 
     match attachment.attachment_type {
         AttachmentType::Image => {
-            // For images, use OCR (vision model support can be added later)
+            // Ordinary image attachments use OCR.
             let image_bytes = std::fs::read(path)
                 .map_err(|e| CommandError::storage(format!("Failed to read image: {}", e)))?;
 
@@ -579,8 +601,39 @@ pub async fn send_message_with_attachments(
     }
 
     // Process attachments
+    #[cfg(windows)]
+    let mut vision = None;
     let mut attachment_contexts = Vec::new();
     for attachment in &attachments {
+        #[cfg(windows)]
+        if attachment.use_vision {
+            if window.label() != "main"
+                || attachments.len() != 1
+                || !matches!(attachment.attachment_type, AttachmentType::Image)
+            {
+                return Err(CommandError::invalid_input(
+                    "Attach just one image for vision.",
+                ));
+            }
+            let model_path = attachment
+                .model_path
+                .clone()
+                .ok_or_else(|| CommandError::invalid_input("Select a vision model."))?;
+            if state.engine.read().await.loaded_model_path().await.as_ref() != Some(&model_path) {
+                return Err(CommandError::invalid_input(
+                    "Model changed. Select the matching projector again.",
+                ));
+            }
+            vision = Some(clowd_inference::model::vision::VisionInput {
+                image: attachment.file_path.clone(),
+                model_path,
+                projector: attachment
+                    .projector
+                    .clone()
+                    .ok_or_else(|| CommandError::invalid_input("Choose a matching mmproj file."))?,
+            });
+            continue;
+        }
         match process_attachment(attachment).await {
             Ok(ctx) => {
                 tracing::info!(
@@ -677,6 +730,8 @@ pub async fn send_message_with_attachments(
         turns,
         options,
         1,
+        #[cfg(windows)]
+        vision,
     );
 
     Ok(assistant_position)

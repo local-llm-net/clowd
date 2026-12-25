@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useModelsStore } from '@/stores/models'
+import { useChatStore } from '@/stores/chat'
+import { isWindows } from '@/services/windows'
 import { useSystemStore } from '@/stores/system'
 import Tooltip from '@/components/ui/Tooltip.vue'
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue'
 import { useCompatibilityTier } from '@/composables/useCompatibilityTier'
 
 const modelsStore = useModelsStore()
+const chat = useChatStore()
 const systemStore = useSystemStore()
 
 const { getTierColor, getTierLabel, getTierTooltip } = useCompatibilityTier()
@@ -115,6 +118,8 @@ function formatBytes(bytes: number): string {
       >
         Model Catalog
       </button>
+      <button v-if="isWindows" class="btn-secondary ml-auto text-sm" :disabled="!!modelsStore.loadingModelId || chat.isGenerating || modelsStore.isLoading"
+        @click="modelsStore.openGguf().catch(() => {})">Open GGUF…</button>
     </div>
 
     <!-- Model List -->
@@ -168,7 +173,8 @@ function formatBytes(bytes: number): string {
                   <template v-if="model.status === 'loaded'">
                     <button
                       class="btn-secondary text-sm btn-press"
-                      @click="modelsStore.unloadModel"
+                      :disabled="!!modelsStore.loadingModelId || (isWindows && chat.isGenerating)"
+                      @click="modelsStore.unloadModel().catch(() => {})"
                     >
                       Unload
                     </button>
@@ -179,7 +185,8 @@ function formatBytes(bytes: number): string {
                   <template v-else-if="model.status === 'ready'">
                     <button
                       class="btn-primary text-sm btn-press"
-                      @click="modelsStore.loadModel(model.id)"
+                      :disabled="!!modelsStore.loadingModelId || (isWindows && chat.isGenerating)"
+                      @click="modelsStore.loadModel(model.id).catch(() => {})"
                     >
                       Load
                     </button>
