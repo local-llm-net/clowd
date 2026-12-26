@@ -20,7 +20,7 @@ chrono.workspace = true
 uuid.workspace = true
 futures = "0.3"
 # Bearer tokens: CSPRNG bytes, base64url, constant-time comparison.
-getrandom = "0.2"
+getrandom = "0.4"
 base64 = "0.22"
 subtle = "2.6"
 
