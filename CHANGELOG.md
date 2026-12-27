@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Group weekly Dependabot minor and patch updates by ecosystem and limit routine updates to two open pull requests per update block.
+
 - Integrate window controls into Clowd on Windows. Drag the top strip or logo to move the window, or double-click to maximize and restore.
 
 - Add Ministral 3 Instruct 3B, 8B and 14B and move the Flutter companion to [clowd-mobile](https://github.com/local-llm-net/clowd-mobile). Windows users can approve paired requests for model switching, document search, image questions, tools and desktop actions.
