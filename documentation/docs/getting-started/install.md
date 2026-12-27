@@ -70,6 +70,10 @@ From a source checkout, run `.\scripts\windows-setup.ps1` in 64-bit PowerShell. 
 - Closing the window keeps Clowd running. Left-click the Clowd tray icon to restore the window. If the icon is hidden, expand the notification area next to the clock. Background chat replies taking at least ten seconds can trigger a Windows notification without message content.
 - If Windows PowerShell or scripting is restricted, the adapter list or Startup control may be unavailable. File permission errors can also indicate Controlled folder access; use a writable data folder.
 
+### Main window controls
+
+Drag the blank area along the top or the Clowd logo to move the main window. Double-click either area to maximize or restore it. Drag an edge or corner to resize. Press **Win+Z** on Windows 11 for Snap layouts. The top-right buttons minimize, maximize or restore, and close to the tray. **Alt+F4** also closes to the tray.
+
 ### Windows tray menu
 
 Right-click the Clowd icon to see the current model and whether a chat reply is in progress. The menu never shows message content.

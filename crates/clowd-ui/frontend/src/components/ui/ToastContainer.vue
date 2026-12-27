@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useToastStore } from '@/stores/toast'
+import { isWindows } from '@/services/windows'
 import type { ToastType } from '@/stores/toast'
 
 const toastStore = useToastStore()
@@ -28,7 +29,8 @@ const typeIconColors: Record<ToastType, string> = {
 
 <template>
   <div
-    class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm"
+    class="fixed right-4 z-[100] flex flex-col gap-2 max-w-sm"
+    :class="isWindows ? 'top-10' : 'top-4'"
     role="status"
     aria-live="polite"
     aria-atomic="true"

@@ -11,6 +11,7 @@ import { isWindows, syncWindowsTheme } from '@/services/windows'
 import { useChatStore } from '@/stores/chat'
 import router from '@/router'
 import Sidebar from '@/components/layout/Sidebar.vue'
+import WindowControls from '@/components/layout/WindowControls.vue'
 import ToastContainer from '@/components/ui/ToastContainer.vue'
 import CommandPalette from '@/components/ui/CommandPalette.vue'
 
@@ -20,6 +21,7 @@ const appStore = useAppStore()
 const modelsStore = useModelsStore()
 const toastStore = useToastStore()
 const showCommandPalette = ref(false)
+const frameless = ref(false)
 const unlisten: UnlistenFn[] = []
 
 async function setupWindowsTray() {
@@ -140,7 +142,8 @@ onUnmounted(() => {
     <Sidebar />
 
     <!-- Main content -->
-    <main class="flex-1 overflow-hidden">
+    <main class="flex-1 overflow-hidden" :class="{ 'relative pt-8': frameless }">
+      <WindowControls v-if="isWindows" @ready="frameless = true" />
       <router-view v-slot="{ Component }">
         <Transition name="page" mode="out-in">
           <component :is="Component" />
