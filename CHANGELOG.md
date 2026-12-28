@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Add a local Agent Client Protocol (ACP) adapter for streaming text chat and cancellation, with a Zed setup preset in Windows Connect Tools.
+
 - Integrate window controls into Clowd on Windows. Drag the top strip or logo to move the window, or double-click to maximize and restore.
 
 - Add Ministral 3 Instruct 3B, 8B and 14B and move the Flutter companion to [clowd-mobile](https://github.com/local-llm-net/clowd-mobile). Windows users can approve paired requests for model switching, document search, image questions, tools and desktop actions.

@@ -23,6 +23,16 @@ export function toolExamples(baseURL: string, auth: boolean, context: number, ma
   const headers = auth ? ' -Headers @{Authorization = "Bearer $env:CLOWD_API_KEY"}' : ''
   return {
     OpenCode: JSON.stringify(opencode, null, 2),
+    ACP: JSON.stringify({
+      agent_servers: {
+        Clowd: {
+          type: 'custom',
+          command: 'node',
+          args: ['C:/path/to/clowd-acp.mjs'],
+          env: { CLOWD_API_BASE: baseURL },
+        },
+      },
+    }, null, 2),
     'Continue (VS Code)': [
       'models:',
       '  - name: Clowd',

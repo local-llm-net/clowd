@@ -153,6 +153,8 @@ Tuned for small models on a laptop CPU; everything is adjustable in Settings ([r
 
 ## Use it with your editor
 
+**Agent Client Protocol (ACP preview):** Use Clowd in Zed or another ACP editor with the [standalone Node.js adapter](crates/clowd-ui/frontend/src/agents/clowd-acp.mjs). It streams text from the loaded model over the local API and supports cancellation. On Windows, **Connect Tools → ACP** includes the adapter source and a Zed preset. [Setup and limits](documentation/docs/guides/local-tools.md#agent-client-protocol-acp).
+
 **OpenCode V2 (Windows preview):** Choose **Connect Tools → OpenCode** after starting the server. Merge `providers.clowd` into `opencode.jsonc`, save, then select `clowd/clowd` in `/models`. This preset supports text chat and streaming. Structured agent tool calls are disabled. [Setup and authentication](documentation/docs/guides/local-tools.md).
 
 **Other local Chat Completions clients:** use these connection values:

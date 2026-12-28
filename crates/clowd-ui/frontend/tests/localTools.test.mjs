@@ -24,4 +24,7 @@ test('authenticated clients use secret references, leaving room for the prompt',
   assert.equal(provider.models.clowd.limit.output, 2048)
   assert.match(examples.PowerShell, /Bearer \$env:CLOWD_API_KEY/)
   assert.match(examples['Continue (VS Code)'], /secrets\.CLOWD_API_KEY/)
+  const agent = JSON.parse(examples.ACP).agent_servers.Clowd
+  assert.equal(agent.type, 'custom')
+  assert.deepEqual(agent.env, { CLOWD_API_BASE: 'http://127.0.0.1:11435/v1' })
 })
