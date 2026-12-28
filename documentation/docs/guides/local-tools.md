@@ -11,6 +11,32 @@ Clowd can serve the model you have loaded to other apps on this PC. The API is o
 
 ![API Server with the OpenCode preset selected and a copyable configuration](../assets/images/clowd-connections.png)
 
+## Agent Client Protocol (ACP)
+
+An ACP editor can launch Clowd’s adapter as a local process and exchange JSON-RPC messages over standard input and output. The adapter uses the existing API on this computer. It does not open another port.
+
+1. Install Node.js 22 or later. Load a chat model and start the Clowd API as described above.
+2. In **Connect Tools → ACP**, choose **Copy adapter source**. Save it as `clowd-acp.mjs` in a trusted folder outside your projects. The same file is available at `crates/clowd-ui/frontend/src/agents/clowd-acp.mjs` in the repository. No npm install is needed.
+3. In Zed, merge the **Copy ACP setup** example into your user settings. Replace the example path with the absolute path to your saved file. Other ACP clients can run `node` with the same file as its only argument.
+4. If authentication is enabled, set `CLOWD_API_KEY` in the environment inherited by the editor and restart it. Keep the token out of project settings. The adapter accepts only HTTP URLs on `127.0.0.1` or `[::1]` and defaults to the address below.
+
+```json
+{
+  "agent_servers": {
+    "Clowd": {
+      "type": "custom",
+      "command": "node",
+      "args": ["C:/path/to/clowd-acp.mjs"],
+      "env": { "CLOWD_API_BASE": "http://127.0.0.1:11435/v1" }
+    }
+  }
+}
+```
+
+Start a new Clowd thread in the editor and paste a function to explain. Replies stream as text. Cancel stops the request and discards the partial turn. Each session keeps up to 16 completed turns in memory; closing it or exiting the adapter clears that history. Start a new thread after changing models or reaching the context limit.
+
+This preview treats resource links as references only. Paste the text you want the model to see. The adapter ignores supplied MCP servers and cannot open files, run commands, edit your workspace or control the desktop.
+
 ## OpenCode V2
 
 Copy the OpenCode example into a new `opencode.jsonc` in your project, or merge just `providers.clowd` into the existing `providers` object. For all projects, use `~/.config/opencode/opencode.jsonc`. Preserve other providers and your default model. Save and choose **Clowd · loaded model** (`clowd/clowd`) in `/models`. Use `/reload` if needed.

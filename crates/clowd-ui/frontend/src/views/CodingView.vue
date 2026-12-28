@@ -5,6 +5,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import { isWindows } from '@/services/windows'
 import { toolExamples } from '@/services/localTools'
+import acpSource from '@/agents/clowd-acp.mjs?raw'
 import { useCodingStore } from '@/stores/coding'
 import { useModelsStore } from '@/stores/models'
 import Tooltip from '@/components/ui/Tooltip.vue'
@@ -311,6 +312,15 @@ async function copyToClipboard(text: string, label: string) {
               Merge the <code>providers.clowd</code> entry into your project’s <code>opencode.jsonc</code>.
               Save, then select <code>clowd/clowd</code> in <code>/models</code>. Tool calling is disabled.
             </p>
+            <div v-else-if="selected === 'ACP'" class="selectable space-y-2">
+              <p>Save the adapter as <code>clowd-acp.mjs</code> in a trusted folder. Install Node.js 22+
+                and replace the example path below with its full path in Zed settings.</p>
+              <p>Agent Client Protocol supports streaming chat on 127.0.0.1 or [::1].
+                Paste file contents directly. Links are references only; tools are disabled.</p>
+              <button class="btn-secondary text-xs" @click="copyToClipboard(acpSource, 'adapter')">
+                {{ copiedEndpoint === 'adapter' ? 'Copied!' : 'Copy adapter source' }}
+              </button>
+            </div>
             <p v-else-if="selected === 'Continue (VS Code)'" class="selectable">
               Add the Clowd entry to the models list in <code>~/.continue/config.yaml</code>.
             </p>
@@ -385,7 +395,7 @@ async function copyToClipboard(text: string, label: string) {
           <!-- Server Not Running State -->
           <div v-if="isWindows && !codingStore.isServerRunning" class="card p-4 space-y-2 text-sm">
             <h2 class="font-medium">Connect tools</h2>
-            <p>Start the server above for OpenCode, Continue, PowerShell and OpenAI-compatible clients.</p>
+            <p>Start the server above for ACP, OpenCode, Continue, PowerShell and OpenAI-compatible clients.</p>
             <p class="text-text-secondary">For apps on this PC, use 127.0.0.1 in Settings → API. Local apps can send requests without a token unless you set one.</p>
           </div>
           <div v-else-if="!codingStore.isServerRunning" class="text-center py-12 text-text-secondary animate-fadeIn">
