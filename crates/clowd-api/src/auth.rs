@@ -26,7 +26,7 @@ pub struct AuthState {
 /// padding (43 characters, safe in URLs and headers).
 pub fn generate_token() -> String {
     let mut bytes = [0u8; TOKEN_BYTES];
-    getrandom::getrandom(&mut bytes).expect("OS random number generator unavailable");
+    getrandom::fill(&mut bytes).expect("OS random number generator unavailable");
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
