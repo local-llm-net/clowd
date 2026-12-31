@@ -1332,7 +1332,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "futures",
  "getrandom 0.2.17",
@@ -1417,7 +1417,7 @@ dependencies = [
 name = "clowd-remote"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "gethostname",
  "if-addrs",
  "mdns-sd",
