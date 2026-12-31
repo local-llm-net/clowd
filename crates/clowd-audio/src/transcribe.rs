@@ -9,8 +9,10 @@
 //! 4. Run whisper.cpp on the shared ggml backend and collect segments.
 
 use clowd_core::{ClowdError, Result};
+use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{
-    Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
+    Async, FixedAsync, Resampler, SincInterpolationParameters, SincInterpolationType,
+    WindowFunction,
 };
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
@@ -260,23 +262,26 @@ fn decode_to_mono_16k(bytes: &[u8]) -> Result<Vec<f32>> {
     }
     let params = SincInterpolationParameters {
         sinc_len: 128,
-        f_cutoff: 0.95,
+        f_cutoff: Some(0.95),
         oversampling_factor: 128,
         interpolation: SincInterpolationType::Linear,
         window: WindowFunction::Blackman2,
     };
-    let mut resampler = SincFixedIn::<f32>::new(
+    let mut resampler = Async::<f32>::new_sinc(
         WHISPER_SAMPLE_RATE as f64 / sample_rate as f64,
         2.0,
-        params,
-        mono.len(),
+        &params,
+        1024,
         1,
+        FixedAsync::Input,
     )
     .map_err(|e| ClowdError::Audio(format!("resampler: {}", e)))?;
+    let input = InterleavedSlice::new(&mono, 1, mono.len())
+        .map_err(|e| ClowdError::Audio(format!("resample input: {}", e)))?;
     let out = resampler
-        .process(&[mono], None)
+        .process_all(&input, mono.len(), None)
         .map_err(|e| ClowdError::Audio(format!("resample: {}", e)))?;
-    Ok(out.into_iter().next().unwrap_or_default())
+    Ok(out.take_data())
 }
 
 #[cfg(test)]
