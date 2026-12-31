@@ -61,7 +61,7 @@ impl SqliteVecStorage {
         for path in extension_paths {
             debug!("Trying to load sqlite-vec from: {}", path);
             // Safety: We're loading a known extension path; the extension must be trusted
-            let result = unsafe { conn.load_extension(path, None) };
+            let result = unsafe { conn.load_extension(path, None::<&str>) };
             match result {
                 Ok(()) => {
                     info!("Loaded sqlite-vec extension from: {}", path);
